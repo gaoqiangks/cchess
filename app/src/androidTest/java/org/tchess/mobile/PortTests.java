@@ -1,0 +1,377 @@
+package org.tchess.mobile;
+
+import android.content.Context;
+import android.database.sqlite.SQLiteDatabase;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.test.InstrumentationTestCase;
+import com.sojourners.chess.model.BookData;
+import com.sojourners.chess.openbook.OpenBook;
+import com.sojourners.chess.util.ZobristUtils;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+
+public class PortTests extends InstrumentationTestCase {
+  Context target() {
+    return getInstrumentation().getTargetContext();
+  }
+
+  static int perft(Position p, int depth) {
+    int total = 0;
+    for (int i = 0; i < 90; i++)
+      if (p.at(i) != ' ' && Character.isUpperCase(p.at(i)) == p.red)
+        for (int j : p.targets(i)) total += depth == 1 ? 1 : perft(p.after(i, j), depth - 1);
+    return total;
+  }
+
+  public void testRulesAndFen() {
+    Position p = Position.parse(Position.START);
+    assertNull(p.engineProblem());
+    assertEquals(44, perft(p, 1));
+    assertEquals(1920, perft(p, 2));
+    assertEquals(79666, perft(p, 3));
+    assertFalse(p.legal("a0b0"));
+    assertFalse(p.legal("b0d1"));
+    assertTrue(p.legal("b0c2"));
+    Position pin = Position.parse("4k4/9/9/9/4R4/9/9/9/9/4K4 w");
+    assertFalse(pin.legal("e5d5"));
+    try {
+      Position.parse("9/9/9/9/9/9/9/9/9/8Q w");
+      fail("bad piece");
+    } catch (IllegalArgumentException expected) {
+    }
+    assertFalse(Position.parse(p.after("b0c2").fen()).red);
+  }
+
+  Game branched() {
+    Game g = new Game(Position.START);
+    g.manual.setName("秋日弈局");
+    assertTrue(g.play("h2e2"));
+    g.node().setRemark("中炮");
+    g.node().setScore(37);
+    assertTrue(g.play("h9g7"));
+    g.back();
+    assertTrue(g.play("b9c7"));
+    return g;
+  }
+
+  public void testNativeFormatsAndBranches() throws Exception {
+    File desktop = File.createTempFile("desktop-", ".txq", target().getCacheDir());
+    try (InputStream in = getInstrumentation().getContext().getAssets().open("desktop-v2.txq")) {
+      Files.copy(in, desktop.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+      Game imported = Records.read(desktop, "txq");
+      assertEquals("桌面互通测试", imported.manual.getName());
+      assertTrue(imported.forward());
+      assertEquals("来自原版 TCHESS 的注解", imported.node().getRemark());
+      assertTrue(imported.forward());
+      assertEquals("h9g7", imported.node().getMove());
+    } finally {
+      desktop.delete();
+    }
+    for (String ext : Records.FORMATS) {
+      Game g = branched();
+      File f = File.createTempFile("roundtrip-", "." + ext, target().getCacheDir());
+      try {
+        Records.save(g.manual, ext, f);
+        Game read = Records.read(f, ext);
+        assertEquals(ext, "秋日弈局", read.manual.getName());
+        assertTrue(ext, read.forward());
+        assertEquals(ext, "h2e2", read.node().getMove());
+        assertEquals(ext, "中炮", read.node().getRemark());
+        if (ext.equals("txq")) assertEquals(Integer.valueOf(37), read.node().getScore());
+        assertEquals(ext, ext.equals("pgn") ? 1 : 2, read.node().getList().size());
+        assertTrue(ext, read.forward());
+        if (ext.equals("txq") || ext.equals("pgn"))
+          assertEquals(ext, "b9c7", read.node().getMove());
+      } finally {
+        f.delete();
+      }
+    }
+    File bad = File.createTempFile("invalid-", ".txq", target().getCacheDir());
+    try (ObjectOutputStream o = new ObjectOutputStream(new FileOutputStream(bad))) {
+      o.writeObject(new Date());
+    }
+    try {
+      Records.read(bad, "txq");
+      fail("unexpected TXQ class");
+    } catch (IllegalArgumentException ok) {
+    } finally {
+      bad.delete();
+    }
+  }
+
+  public void testPgnTextGBKAndBlackStart() throws Exception {
+    String text = "[Event \"棋谱\"]\n1. 炮二平五 马８进７ (马２进３) 2. 馬二進三 *";
+    File f = File.createTempFile("gbk-", ".pgn", target().getCacheDir());
+    Files.write(f.toPath(), text.getBytes("GBK"));
+    Game g = Records.read(f, "pgn");
+    f.delete();
+    assertTrue(g.forward());
+    assertEquals("h2e2", g.node().getMove());
+    assertEquals(2, g.node().getList().size());
+    assertTrue(g.forward(1));
+    assertEquals("b9c7", g.node().getMove());
+    Position pos = Position.parse(Position.START).after("h2e2");
+    for (String ext : Records.FORMATS) {
+      Game b = new Game(pos.fen());
+      assertTrue(b.play("h9g7"));
+      File file = File.createTempFile("black-", "." + ext, target().getCacheDir());
+      try {
+        Records.save(b.manual, ext, file);
+        Game restored = Records.read(file, ext);
+        assertFalse(ext, restored.pos().red);
+        assertTrue(ext, restored.forward());
+      } finally {
+        file.delete();
+      }
+    }
+  }
+
+  public void testDesktopScreenshotRecognition() throws Exception {
+    try (InputStream s = getInstrumentation().getContext().getAssets().open("tchess-v2-start.png");
+        Detector detector = new Detector(target())) {
+      Bitmap bmp = BitmapFactory.decodeStream(s);
+      char[][] board = detector.recognize(bmp);
+      bmp.recycle();
+      assertEquals("desktop screenshot", Position.START, new Position(board, true).fen());
+      try (InputStream mid =
+          getInstrumentation().getContext().getAssets().open("tchess-v2-midgame.png")) {
+        Bitmap both = BitmapFactory.decodeStream(mid);
+        Bitmap wooden = Bitmap.createBitmap(both, 0, 75, 924, 696);
+        Bitmap desktop = Bitmap.createBitmap(both, 930, 84, 596, 661);
+        String expected = "r2akabnr/9/1c2bn1c1/p1p1p3p/6p2/5NP2/P1P1P3P/1CN4C1/9/R1BAKAB1R";
+        try {
+          assertEquals(
+              "木质棋盘", expected, new Position(detector.recognize(wooden), true).fen().split(" ")[0]);
+          assertEquals(
+              "桌面分析棋盘",
+              expected,
+              new Position(detector.recognize(desktop), true).fen().split(" ")[0]);
+        } finally {
+          wooden.recycle();
+          desktop.recycle();
+          both.recycle();
+        }
+      }
+      Bitmap blank = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888);
+      blank.eraseColor(0xffffffff);
+      try {
+        detector.recognize(blank);
+        fail("blank image");
+      } catch (IllegalArgumentException expected) {
+      } finally {
+        blank.recycle();
+      }
+    }
+  }
+
+  public void testEngineAndStaleSearch() throws Exception {
+    Engine engine = new Engine(target());
+    Engine.Config cfg = new Engine.Config("皮卡鱼", "", "uci", "", 1, 16, 2);
+    CountDownLatch first = new CountDownLatch(1), best = new CountDownLatch(1);
+    AtomicReference<String> failure = new AtomicReference<>(), move = new AtomicReference<>();
+    try {
+      engine.submit(
+          cfg,
+          Position.START,
+          "",
+          "infinite",
+          "",
+          new Engine.Listener() {
+            public void info(Engine.Info i) {
+              if (!i.pv.isEmpty()) first.countDown();
+            }
+
+            public void best(String m) {
+              failure.set("过期局面的 bestmove");
+            }
+
+            public void error(String s) {
+              failure.set(s);
+              first.countDown();
+            }
+          });
+      assertTrue(first.await(25, TimeUnit.SECONDS));
+      engine.submit(
+          cfg,
+          Position.START,
+          "h2e2",
+          "depth 6",
+          "",
+          new Engine.Listener() {
+            public void best(String m) {
+              move.set(m);
+              best.countDown();
+            }
+
+            public void error(String s) {
+              failure.set(s);
+              best.countDown();
+            }
+          });
+      assertTrue(best.await(25, TimeUnit.SECONDS));
+      assertNull(failure.get());
+      assertTrue(
+          "合法黑方应着：" + move.get(), Position.parse(Position.START).after("h2e2").legal(move.get()));
+    } finally {
+      engine.close();
+    }
+  }
+
+  public void testImportExternalAndroidBinary() throws Exception {
+    if (!android.os.Build.SUPPORTED_ABIS[0].equals("x86_64")) return;
+    EnginePacks.PackageFile pack;
+    try (InputStream in =
+        getInstrumentation().getContext().getAssets().open("ucci-fixture-x86_64")) {
+      pack = EnginePacks.build(target(), in, "UCCI 兼容测试", "ucci");
+    }
+    assertTrue(pack.apk.length() > 1000);
+    android.content.pm.PackageInfo meta =
+        target().getPackageManager().getPackageArchiveInfo(pack.apk.getPath(), 0);
+    assertNotNull(meta);
+    assertEquals(EnginePacks.PACKAGE, meta.packageName);
+    try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(pack.apk)) {
+      assertNotNull(zip.getEntry("assets/engines.json"));
+      File flag = new File(target().getCacheDir(), "test-install-engine");
+      if (flag.exists()) verifyInstalledEngine(pack);
+    } finally {
+      pack.apk.delete();
+    }
+  }
+
+  private void verifyInstalledEngine(EnginePacks.PackageFile pack) throws Exception {
+    File ready = new File(target().getCacheDir(), "test-engine-install.apk");
+    File pending = File.createTempFile("package-test-", ".tmp", target().getCacheDir());
+    Files.copy(
+        pack.apk.toPath(), pending.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    Records.replace(pending, ready);
+    Preferences prefs = new Preferences(target());
+    String previous = prefs.text("engineId", "builtin");
+    List<String> ids = prefs.list("engineIds");
+    Engine engine = new Engine(target());
+    try {
+      long until = android.os.SystemClock.elapsedRealtime() + 70000;
+      while (true) {
+        try {
+          EnginePacks.register(target(), prefs, pack.id);
+          break;
+        } catch (IOException missing) {
+          if (android.os.SystemClock.elapsedRealtime() > until) throw missing;
+          Thread.sleep(200);
+        }
+      }
+      assertEquals("ucci", prefs.engine().protocol);
+      assertTrue(new File(prefs.engine().path).canExecute());
+      CountDownLatch done = new CountDownLatch(1);
+      AtomicReference<String> result = new AtomicReference<>();
+      engine.submit(
+          prefs.engine(),
+          Position.START,
+          "",
+          "depth 1",
+          "",
+          new Engine.Listener() {
+            public void best(String move) {
+              result.set(move);
+              done.countDown();
+            }
+
+            public void error(String error) {
+              result.set(error);
+              done.countDown();
+            }
+          });
+      assertTrue(done.await(15, TimeUnit.SECONDS));
+      assertEquals("h2e2", result.get());
+    } finally {
+      engine.close();
+      prefs.set("engineId", previous);
+      prefs.saveList("engineIds", ids);
+      ready.delete();
+    }
+  }
+
+  public void testLocalBookAdapters() throws Exception {
+    Position p = Position.parse(Position.START);
+    for (String type : new String[] {"pfBook", "obk", "xqb"}) {
+      File file = File.createTempFile("book-", "." + type, target().getCacheDir());
+      long key = ZobristUtils.getZobristFromBoard(p.cells, p.red, false);
+      try (SQLiteDatabase db = SQLiteDatabase.openOrCreateDatabase(file, null)) {
+        if (type.equals("xqb")) {
+          db.execSQL(
+              "CREATE TABLE book (Id INTEGER,Key BLOB,Move INTEGER,Score INTEGER,Win INTEGER,Draw"
+                  + " INTEGER,Lost INTEGER,Valid INTEGER,Memo TEXT)");
+          // Precomputed TCHESS XQB key for the initial position, filled by fixture generator.
+          db.execSQL("INSERT INTO book VALUES (1,X'" + BOOK_KEY + "',0x7774,47,8,2,0,1,'炮二平五')");
+        } else {
+          String table = type.equals("obk") ? "bhobk" : "pfBook";
+          db.execSQL(
+              "CREATE TABLE "
+                  + table
+                  + " (id INTEGER PRIMARY KEY,vkey,vmove INTEGER,vscore INTEGER,vwin INTEGER,vdraw"
+                  + " INTEGER,vlost INTEGER,vvalid INTEGER,vmemo TEXT,vindex INTEGER)");
+          db.execSQL("CREATE INDEX moves_by_key ON " + table + "(vkey)");
+          Object storage = key;
+          if (type.equals("obk") && key < 0) storage = Double.longBitsToDouble(key);
+          db.execSQL(
+              "INSERT INTO " + table + " VALUES (1,?,0xaaA7,47,8,2,0,1,'走中炮',0)",
+              new Object[] {storage});
+        }
+      }
+      try (OpenBook b = Books.open(file)) {
+        List<BookData> rows = b.get(p.cells, p.red);
+        assertFalse(type + " empty", rows.isEmpty());
+        assertTrue(
+            type + " cannon",
+            rows.stream().anyMatch(x -> x.getMove().equals("h2e2") && x.getScore() == 47));
+      } finally {
+        file.delete();
+      }
+    }
+  }
+
+  private static final String BOOK_KEY = "ceb7cef37ac801e079f7df7df00002ebaebaeb02c004653a56939440";
+
+  public void testCloudProtocolAndNoNetworkDefault() throws Exception {
+    Context ctx = target();
+    Preferences prefs = new Preferences(ctx);
+    boolean old = prefs.flag("cloud", false);
+    String addr = prefs.text("cloudUrl", Books.DEFAULT_CLOUD);
+    try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+      Thread reply =
+          new Thread(
+              () -> {
+                try (Socket s = server.accept()) {
+                  BufferedReader r =
+                      new BufferedReader(
+                          new InputStreamReader(s.getInputStream(), StandardCharsets.US_ASCII));
+                  String path = r.readLine();
+                  if (!path.contains("action=queryall&board=")) return;
+                  String row = "move:h2e2,score:42,winrate:57.5,note:W";
+                  s.getOutputStream()
+                      .write(
+                          ("HTTP/1.1 200 OK\r\nContent-Length: "
+                                  + row.length()
+                                  + "\r\nConnection: close\r\n\r\n"
+                                  + row)
+                              .getBytes(StandardCharsets.US_ASCII));
+                } catch (Exception ignored) {
+                }
+              });
+      reply.start();
+      prefs.set("cloud", true);
+      prefs.set("cloudUrl", "http://127.0.0.1:" + server.getLocalPort() + "/book");
+      Books.Result result = new Books(ctx, prefs).query(Position.parse(Position.START), 0);
+      assertTrue(result.errors.toString(), result.errors.isEmpty());
+      assertEquals("h2e2", result.rows.get(0).getMove());
+    } finally {
+      prefs.set("cloud", old);
+      prefs.set("cloudUrl", addr);
+    }
+  }
+}

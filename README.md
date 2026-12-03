@@ -1,0 +1,65 @@
+# TCHESS 安卓移植版 0.1.0
+
+这是基于 sojourners 的 TCHESS V2.0 开发的非官方原生安卓应用。棋盘、摆局、棋谱、引擎设置和文件操作均可用触摸完成。适配 Android 8.0 及以上的 64 位 ARM 手机，也提供 x86_64 版本。中国象棋引擎、NNUE 权重、棋盘识别模型均已打包。安装后首次启动可以处于飞行模式。
+
+## 在手机上使用
+
+- **下棋。** 默认你执红，点棋子再点落点，也可拖动。点「人执红」可换成执黑、同机双人或机机对弈。「悔棋」可以退回自己的上一步，「上一着」则逐着浏览。在旧局面走出不同着法会建立分支。
+- **识图和摆局。** 点「识图」选一张有完整棋盘的图片，或从相册把图片分享到「TCHESS 象棋」。识别完成会进入「编辑局面」。可以移动、移除、补放棋子，核对红黑先手，然后点「完成」。点「分析」即可研究这个局面。手动摆局、清空、恢复开局、翻转、交换颜色、导入与复制 FEN、图片剪贴板和导出 PNG 都可在棋盘或局面菜单找到。分屏时可以从支持拖放的应用把图片拖到棋盘。
+- **引擎分析。** 支持固定时间、深度、节点数、多条变化、线程、哈希、立即出招、换招和出招延迟。可配置协议选项、导入 NNUE。「菜单 → 推演棋盘」从当前局面另开棋盘，返回时可选择将当前线路加入主谱。
+- **棋谱。** 支持 TXQ、PGN、XQF、CBR 的打开和保存，有比赛信息、逐着注解、变招选择和排序、回放、逐着打分、局势图、棋谱目录和自动保存。关闭后会恢复当前棋谱和浏览位置。保存全部变招和评分建议使用 TXQ。PGN 导出当前选中线路，XQF 和 CBR 支持变招、注解。手机文件经系统选择器读写，可把导出的棋谱传回电脑。
+- **开局库。** 从「菜单 → 开局库」导入 XQB、OBK 或 pfBook。支持多库排序、出招策略、脱谱回合和延迟。APK 内附引擎与模型，本地开局库由使用者导入。可选中国象棋云库默认关闭。启用后会把查询局面的 FEN 发往设置的云库地址；图库照片始终在手机上识别。
+- **外观。** 可设置棋盘大小、棋子阴影、提示和分支箭头、颜色与透明度、线路编号、声音、状态栏和主题；可导入原版格式的皮肤目录。在支持画中画的设备上可以进入棋盘小窗。
+- **其他引擎。** 内置皮卡鱼可以直接使用。独立的安卓 UCI 或 UCCI 引擎可以在「菜单 → 引擎管理 → 从文件添加安卓引擎」中选择，再按系统提示安装「TCHESS 本地引擎库」。安卓系统会为外部引擎安装单独询问权限。也支持提供兼容原生可执行文件的 Open Exchange 引擎应用。引擎须匹配设备架构。Windows 的 EXE 需要重新编译为 Android 可执行文件。
+
+按本次移植范围，桌面版中跨应用抓取棋盘、自动点击代走、实时观战和相关连线设置均未移植。静态识图和本机引擎分析独立运行。
+
+## 源码与构建
+
+使用 JDK 21，Android SDK Platform 37.0 和 Build Tools 36.0.0。工程使用 Gradle Wrapper 9.7.0、Android Gradle Plugin 9.2.1、ONNX Runtime Android 1.24.3、Android apksig 9.2.1。首次解析 Gradle 依赖需要网络。构建普通 APK 不需要重新训练模型或编译引擎。
+
+```powershell
+.\gradlew.bat :app:assembleDebug
+.\gradlew.bat :app:assembleRelease :app:lintRelease
+```
+
+Linux 或 macOS 可使用 `./gradlew`。调试包在 `app/build/outputs/apk/debug/`。发布任务生成未签名的 APK，可以用自己的 Android 发布密钥和 `apksigner` 签名。交付的 APK 已签名，签名私钥单独保存在构建机上。
+
+| 路径 | 内容 |
+| --- | --- |
+| `app/src/main/java/org/tchess/mobile/` | 原生安卓界面、棋局、引擎通信、编辑器、识图、文件和开局库 |
+| `app/src/main/java/com/sojourners/chess/` | 原版移植的数据结构、棋规、中文记谱、棋谱编解码和本地库读取 |
+| `app/src/main/assets/` | NNUE 权重、ONNX 模型、皮肤、字体与许可证 |
+| `app/src/main/jniLibs/` | arm64-v8a 和 x86_64 的皮卡鱼 Android PIE |
+| `third_party/pikafish/` | 与内置可执行文件对应的皮卡鱼源码 |
+| `tools/` | 引擎重编译、引擎库清单生成、兼容性测试 |
+| `app/src/androidTest/` | 真正运行在 Android 上的棋规、棋谱、识图、引擎及操作流程测试 |
+
+重编引擎可安装 NDK r28c（28.2.13676358），设置 `ANDROID_HOME` 后运行 `python tools/build_engines.py`。只重编某架构可附加 `arm64-v8a` 或 `x86_64`。修改外部引擎包清单后的重编命令是 `python tools/build_pack_template.py`。
+
+## 测试
+
+在专用模拟器上运行下面的命令。若有多个设备，可在安装和测试命令中使用 `adb -s 设备名`。
+
+```powershell
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r -t app/build/outputs/apk/debug/app-debug.apk
+adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w -e class org.tchess.mobile.PortTests,org.tchess.mobile.MobileWorkflowTests org.tchess.mobile.test/android.test.InstrumentationTestRunner
+```
+
+Android 11 x86_64 和 Android 15 两套模拟器均在飞行模式下通过 10 项测试。Android 15 使用 arm64-v8a 应用及系统自带的 ARM 转译。主要覆盖如下。
+
+- 标准开局逐层合法局面数 44、1,920、79,666，将帅照面和被牵制的棋子。
+- 四格式往返、分支、注解、黑先局面、GBK 中文棋谱和自选变化。用 V2.0 的原始桌面 Java 数据类读取手机导出的 TXQ，写入中文注解，再通过系统文件选择器在手机端打开并核对。三种本地开局库以小型样本实查，云库协议用本机测试服务验证。
+- 内置皮卡鱼实际回着、连续分析切换局面、局势打分、回放、悔棋和恢复。
+- 原项目普通棋盘截图的全部 32 个棋子，以及另一张原始截图中两种皮肤的同一中盘局面，均按全部 90 个交叉点与预期 FEN 对比。还测了无棋盘图、旋转视角的手机棋盘图片往返，以及分享图片、手动改局后再与引擎对弈。
+- 在专用 x86_64 模拟器上，另行运行 `python tools/verify_external_engine.py emulator-端口`。该检查让 Android 实际安装由应用制作的本地引擎包，以 UCCI 通信并核对第一着。在 Android 15 的签名发布包上也通过手机界面选择了独立 ARM64 引擎，经系统安装确认后读取了该引擎实时返回的 UCCI 选项。
+- 签名发布 APK 在两个模拟器上均单独安装、冷启动，实走「炮二平五」获得引擎应着，退出后重新打开可以恢复同一棋步。实体手机的识图速度、耗电和各厂商系统文件选择器尚待实机验证。
+
+## 来源与许可
+
+- 桌面版源码、棋谱数据结构、识别模型、原版皮肤、字体、声音和测试图片来自 [TCHESS V2.0](https://github.com/sojourners/public-Xiangqi/tree/3f2bfa8373d171509987aaa91f9b6f38efa998f5)。保留原项目的 GPLv3 文本及声明。安卓移植代码随源码提供，采用 GPLv3。
+- 皮卡鱼源自 [Pikafish 2026-09-06](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06)，提交 `4c17cee11f888ae1d48a9494f2e2239f019f0a1f`。引擎代码采用 GPLv3。官方 NNUE 权重适用独立许可，未经许可不得用于商业用途。完整原文在 `app/src/main/assets/licenses/NNUE-License.md`。
+- [ONNX Runtime](https://github.com/microsoft/onnxruntime) 使用 MIT 许可。Android apksig 使用 Apache License 2.0。许可证和第三方声明保存在 `app/src/main/assets/licenses/`。
+- 内置文件 SHA-256：`pikafish.nnue` 为 `7d13d73569a9b571ba0eb20cf1596247bc2a42738967e61afef6482b231e900e`，`yolov11.onnx` 为 `c7a75c66256b15c4274df62cead6b8b00c20e0a17999961b891dda511b2cda39`。
