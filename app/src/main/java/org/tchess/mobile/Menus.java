@@ -9,6 +9,9 @@ import java.io.*;
 import java.util.*;
 
 final class Menus {
+  private static final String PIKAFISH_RELEASE =
+      "https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06";
+
   private final MainActivity a;
   private final Ui ui;
   private final Preferences p;
@@ -468,6 +471,12 @@ final class Menus {
     Engine.Config config = p.engine(id);
     String prefix = "engine:" + id + ":";
     Ui.Form f = ui.new Form("配置 · " + config.name);
+    if (id.equals("builtin")) {
+      f.content.addView(
+          ui.label("从皮卡鱼官方 2026-09-06 发布包解压 pikafish.nnue，再选择该文件。个人非商业使用适用官方权重许可。", 14, Ui.MUTED));
+      f.content.addView(ui.button("前往皮卡鱼官方下载页", false, () -> link(PIKAFISH_RELEASE)));
+    }
+    int weightRow = f.content.getChildCount();
     EditText name = f.field("显示名称", config.name, false);
     Spinner protocol =
         f.select("通信协议", new String[] {"UCI", "UCCI"}, config.protocol.equals("uci") ? 0 : 1);
@@ -487,7 +496,9 @@ final class Menus {
         max = f.number("延迟上限（毫秒）", p.engineNumber(id, "engineDelayMax", 0));
     EditText values = f.field("自定义选项（每行 名称=值）", config.options, true);
     f.content.addView(ui.button("查看引擎报告的选项", false, () -> reportOptions(id)));
-    f.content.addView(ui.button("导入引擎权重文件", false, () -> a.files.pickWeight(id, values)));
+    f.content.addView(
+        ui.button("导入引擎权重文件", false, () -> a.files.pickWeight(id, values)),
+        id.equals("builtin") ? weightRow : f.content.getChildCount());
     f.show(
         () -> {
           int msValue = f.value(ms, 10, 3600000),
@@ -783,9 +794,19 @@ final class Menus {
         });
   }
 
+  void weightsHelp() {
+    new AlertDialog.Builder(a)
+        .setTitle("导入皮卡鱼棋力权重")
+        .setMessage("引擎已安装。从皮卡鱼官方 2026-09-06 发布包中解压 pikafish.nnue，然后选择该文件。导入一次后，即可离线对弈和分析。")
+        .setPositiveButton("选择权重文件", (dialog, which) -> a.files.pickWeight("builtin", null))
+        .setNeutralButton("官方下载", (dialog, which) -> link(PIKAFISH_RELEASE))
+        .setNegativeButton("稍后", null)
+        .show();
+  }
+
   private void help() {
     list(
-        "TCHESS 安卓移植版 0.2.3",
+        "TCHESS 安卓移植版 0.2.4",
         new String[] {"手机操作说明", "桌面版使用手册", "原项目及版本更新", "开源许可与权重说明"},
         () ->
             ui.message(
@@ -798,8 +819,9 @@ final class Menus {
         () ->
             ui.message(
                 "开源许可",
-                "基于 sojourners/TCHESS V2.0，GPL-3.0。皮卡鱼引擎 2026-09-06，GPL-3.0；NNUE"
-                    + " 权重遵循随附许可，商业用途须获授权。ONNX Runtime 采用 MIT 许可。源码包内附原始许可、来源和构建方法。"));
+                "本项目移植自 sojourners 的 TCHESS V2.0。移植代码和皮卡鱼引擎采用 GPLv3。引擎对应版本为"
+                    + " 2026-09-06。棋力权重由用户从皮卡鱼官方获取，商业使用须另获授权。象棋识图模型标注 AGPLv3，ONNX Runtime 采用 MIT 许可。源码与第三方声明见"
+                    + " github.com/gaoqiangks/cchess。"));
   }
 
   private void link(String url) {

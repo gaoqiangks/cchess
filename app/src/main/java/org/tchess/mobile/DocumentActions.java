@@ -314,9 +314,12 @@ final class DocumentActions {
 
   private String withWeight(String options, File file) {
     List<String> all = new ArrayList<>();
-    for (String line : options.split("\n"))
-      if (!line.trim().isEmpty() && !line.trim().toLowerCase(Locale.ROOT).startsWith("evalfile="))
+    for (String line : options.split("\n")) {
+      int sep = line.indexOf('=');
+      if (!line.trim().isEmpty()
+          && (sep < 0 || !line.substring(0, sep).trim().equalsIgnoreCase("EvalFile")))
         all.add(line);
+    }
     all.add("EvalFile=" + file.getAbsolutePath());
     return String.join("\n", all);
   }
@@ -327,7 +330,7 @@ final class DocumentActions {
     weightOptions = null;
     weightEngine = "";
     a.job(
-        "正在复制引擎权重",
+        "正在导入引擎权重",
         () -> {
           File dir = new File(a.getFilesDir(), "weights");
           dir.mkdirs();
@@ -335,6 +338,7 @@ final class DocumentActions {
           try {
             toFile(uri, file, 512L << 20);
             if (file.length() == 0) throw new IOException("权重文件为空");
+            if (id.equals("builtin")) Engine.verifyBuiltinWeights(a, file);
             return file;
           } catch (Exception e) {
             file.delete();

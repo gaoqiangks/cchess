@@ -254,7 +254,8 @@ public class PortTests extends InstrumentationTestCase {
 
   public void testEngineAndStaleSearch() throws Exception {
     Engine engine = new Engine(target());
-    Engine.Config cfg = new Engine.Config("皮卡鱼", "", "uci", "", 1, 16, 2);
+    String options = new Preferences(target()).engine("builtin").options;
+    Engine.Config cfg = new Engine.Config("皮卡鱼", "", "uci", options, 1, 16, 2);
     CountDownLatch first = new CountDownLatch(1), best = new CountDownLatch(1);
     AtomicReference<String> failure = new AtomicReference<>(), move = new AtomicReference<>();
     try {

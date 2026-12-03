@@ -1,15 +1,22 @@
-# cchess · TCHESS 安卓版
+# cchess · TCHESS 安卓移植版
 
-这是基于 sojourners 的 TCHESS V2.0 开发的非官方原生安卓应用，供学习、对弈和复盘使用。支持从相册识别象棋局面、手动摆子、皮卡鱼引擎分析和棋谱管理。内置引擎、NNUE 权重和识图模型，安装后即可离线使用。支持 Android 8.0 及以上的 ARM64 手机和 x86_64 设备。
+本项目移植自 **sojourners 的 TCHESS V2.0**，是供学习、对弈和复盘使用的非官方安卓版。支持从相册识别局面、手动摆子、引擎分析和棋谱管理。适用于 Android 8.0 及以上的 ARM64 手机和 x86_64 设备。[TCHESS 原项目](https://github.com/sojourners/public-Xiangqi) · [本次移植所用的上游版本](https://github.com/sojourners/public-Xiangqi/tree/3f2bfa8373d171509987aaa91f9b6f38efa998f5)
 
-**[下载安卓安装包 0.2.3](https://github.com/gaoqiangks/cchess/releases/download/v0.2.3/TCHESS-Android-0.2.3.apk)** · [版本说明与源码](https://github.com/gaoqiangks/cchess/releases/tag/v0.2.3)
+**[下载安卓安装包 0.2.4](https://github.com/gaoqiangks/cchess/releases/download/v0.2.4/TCHESS-Android-0.2.4.apk)** · [版本说明与源码](https://github.com/gaoqiangks/cchess/releases/tag/v0.2.4)
 
-移植代码采用 GPLv3。内置的皮卡鱼棋力权重另有许可，商业使用须取得授权。[来源与许可](#来源与许可)
+安装后即可离线识图、摆子、同机双人对弈和管理棋谱。与电脑对弈或分析局面，需要先导入一次皮卡鱼官方棋力权重。[首次安装皮卡鱼棋力权重](#首次安装皮卡鱼棋力权重) · [来源与许可](#来源与许可)
 
 <p>
   <img src="docs/screenshots/analysis.png" width="230" alt="皮卡鱼分析局面，红黑招法每行四着">
   <img src="docs/screenshots/position-editor.png" width="230" alt="编辑局面，选择行棋方、摆放棋子和撤销">
 </p>
+
+## 首次安装皮卡鱼棋力权重
+
+1. 用手机打开皮卡鱼官方发布页，展开 **Assets**，下载 `Pikafish.2026-09-06.7z`。这个版本与应用里的引擎配套。权重适用皮卡鱼自己的许可，官方说明个人非商业使用免费，商业使用须另行授权。[官方发布页](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06) · [官方权重许可](https://www.pikafish.com/list.html?lang=zh-CN)
+2. 解压下载的文件，把其中的 **`pikafish.nnue`** 放在手机的「下载」目录。也可以在电脑解压后只把这个文件传到手机。APK 已带有引擎程序。
+3. 打开应用，点 **菜单 → 引擎管理 → 皮卡鱼旁的「配置」→ 导入引擎权重文件**，选择刚才解压的 `pikafish.nnue`。应用会在手机上试算一步来检查文件。导入成功后即可点「保存」关闭配置。
+4. 回到棋盘，点顶部 **分析**。出现深度和红黑双方的推荐招法，就说明安装成功。以后断网也能分析和对弈。从旧版覆盖升级时，手机里已有的配套权重可以继续使用。
 
 ## 在手机上使用
 
@@ -41,7 +48,7 @@ Linux 或 macOS 可使用 `./gradlew`。调试包在 `app/build/outputs/apk/debu
 | --- | --- |
 | `app/src/main/java/org/tchess/mobile/` | 原生安卓界面、棋局、引擎通信、编辑器、识图、文件和开局库 |
 | `app/src/main/java/com/sojourners/chess/` | 原版移植的数据结构、棋规、中文记谱、棋谱编解码和本地库读取 |
-| `app/src/main/assets/` | NNUE 权重、ONNX 模型、皮肤、字体与许可证 |
+| `app/src/main/assets/` | 棋局识别 ONNX 模型、皮肤、字体与许可证 |
 | `app/src/main/jniLibs/` | arm64-v8a 和 x86_64 的皮卡鱼 Android PIE |
 | `third_party/pikafish/` | 与内置可执行文件对应的皮卡鱼源码 |
 | `tools/` | 引擎重编译、引擎库清单生成、兼容性测试 |
@@ -51,16 +58,17 @@ Linux 或 macOS 可使用 `./gradlew`。调试包在 `app/build/outputs/apk/debu
 
 ## 测试
 
-在专用模拟器上运行下面的命令。若有多个设备，可在安装和测试命令中使用 `adb -s 设备名`。
+在专用模拟器上安装调试版和测试包，再按前面的步骤把官方棋力权重导入调试版，然后运行回归测试。若有多个设备，可在安装和测试命令中使用 `adb -s 设备名`。
 
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+# 此时打开调试版，导入皮卡鱼官方权重，供下面的引擎用例使用。
 adb shell am instrument -w -e class org.tchess.mobile.PortTests,org.tchess.mobile.MobileWorkflowTests org.tchess.mobile.test/android.test.InstrumentationTestRunner
 ```
 
-后续常规回归和界面检查使用 Android 15 模拟器。0.2.3 的 22 项回归测试已在飞行模式下通过，Android 15 使用 arm64-v8a 应用及系统自带的 ARM 转译。
+0.2.4 在 Android 15 模拟器上通过了 22 项回归测试。另在全新安装下通过系统文件选择器导入官方权重，在飞行模式下得到分析招法，并验证了选错文件后原有配置仍可使用。设备运行 arm64-v8a 应用，使用系统自带的 ARM 转译。
 
 - 棋谱有未手动保存的修改时，识图后点「完成」直接切换到编辑好的局面。验证顶部按钮按下、取消和持续选中三种状态，以及持续分析时首条线路与分析标签的位置。检查系统加载自适应桌面图标，Android 15 另检查单色主题图层。
 
@@ -80,7 +88,9 @@ adb shell am instrument -w -e class org.tchess.mobile.PortTests,org.tchess.mobil
 
 - 榉木棋盘棋面字形取自 [霞鹜文楷 TC](https://github.com/lxgw/LxgwWenkaiTC)，打包为只含棋面用字的字体子集。其 SIL Open Font License 1.1 版权声明在 `app/src/main/assets/licenses/Board-OFL.txt`。
 
-- 桌面版棋规、棋谱编解码、识图模型、原版皮肤、字体、声音和测试图片来自 TCHESS V2.0。安卓移植代码采用 [GPLv3](LICENSE)。上游 README 同时标注 GPLv3 并声明“禁止未经授权用于商业用途”，拟商用者应另行核对上游代码和素材的授权范围。[上游原版声明](https://github.com/sojourners/public-Xiangqi/blob/3f2bfa8373d171509987aaa91f9b6f38efa998f5/README.md#声明)
-- 皮卡鱼引擎来自 [Pikafish 2026-09-06](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06)，提交 `4c17cee11f888ae1d48a9494f2e2239f019f0a1f`。引擎代码采用 GPLv3。内置的官方棋力权重 `pikafish.nnue` 及其衍生权重适用独立许可，商业使用须取得皮卡鱼授权。[权重许可全文](app/src/main/assets/licenses/NNUE-License.md) · [官方授权页](https://www.pikafish.com/list.html?lang=zh-CN)
-- [ONNX Runtime](https://github.com/microsoft/onnxruntime) 使用 MIT 许可。Android apksig 使用 Apache License 2.0。许可证和第三方声明保存在 `app/src/main/assets/licenses/`。
-- 内置文件 SHA-256：`pikafish.nnue` 为 `7d13d73569a9b571ba0eb20cf1596247bc2a42738967e61afef6482b231e900e`，`yolov11.onnx` 为 `c7a75c66256b15c4274df62cead6b8b00c20e0a17999961b891dda511b2cda39`。
+- 2026 年 12 月的安卓移植沿用了 sojourners 的 TCHESS V2.0 棋规、棋谱编解码和本地开局库读取代码，并为手机重写了界面、文件操作和引擎通信。识图模型、原版皮肤、声音和部分测试图片取自上游。安卓移植代码采用 GPLv3。上游 README 同时标注 GPLv3 并声明“禁止未经授权用于商业用途”。这些随附素材的独立商用授权尚未逐项确认。[GPLv3 全文](LICENSE) · [上游原版声明](https://github.com/sojourners/public-Xiangqi/blob/3f2bfa8373d171509987aaa91f9b6f38efa998f5/README.md#声明)
+- 皮卡鱼引擎来自官方版本 2026-09-06，提交 `4c17cee11f888ae1d48a9494f2e2239f019f0a1f`。引擎程序采用 GPLv3。仓库提供配套源码、作者声明及安卓构建脚本。0.2.4 的 APK 和对应源码快照均不含官方棋力权重。官方权重及其衍生权重有独立使用条款，商业使用须另获授权。[引擎上游及许可说明](https://github.com/official-pikafish/Pikafish/tree/4c17cee11f888ae1d48a9494f2e2239f019f0a1f#terms-of-use) · [此版本的引擎源码](third_party/pikafish) · [官方权重许可](https://www.pikafish.com/list.html?lang=zh-CN) · [皮卡鱼项目对个人非商业使用的说明](https://github.com/official-pikafish/Pikafish/discussions/134)
+- 随包棋局识别模型是 TCHESS V2.0 发布的原始 ONNX 文件，元数据标注 Ultralytics YOLO11n、8.4.209 和 AGPL-3.0。仓库公开应用源码、构建脚本和同一份模型。上游未随模型提供训练检查点和训练图片。GPLv3 和 AGPLv3 第 13 条说明了两者的组合使用条件。[上游模型](https://github.com/sojourners/public-Xiangqi/blob/3f2bfa8373d171509987aaa91f9b6f38efa998f5/src/main/resources/model/yolov11.onnx) · [AGPLv3 全文](app/src/main/assets/licenses/Ultralytics-AGPL-3.0.txt) · [Ultralytics 源码与版本](https://github.com/ultralytics/ultralytics/tree/v8.4.209) · [Ultralytics 许可说明](https://www.ultralytics.com/license)
+- 「原版默认」棋子使用 Android 系统字体。桌面版附带的 `chessman.ttf` 未提供单独的再分发授权，因此已从 0.2.4 中移除。
+- ONNX Runtime 使用 MIT 许可。Android apksig 使用 Apache License 2.0。许可证和第三方声明保存在 `app/src/main/assets/licenses/`。[ONNX Runtime](https://github.com/microsoft/onnxruntime)
+- 可用 SHA-256 核对文件。用户从皮卡鱼官方 2026-09-06 包中解压的 `pikafish.nnue` 为 `7d13d73569a9b571ba0eb20cf1596247bc2a42738967e61afef6482b231e900e`。内置识图模型 `yolov11.onnx` 为 `c7a75c66256b15c4274df62cead6b8b00c20e0a17999961b891dda511b2cda39`。

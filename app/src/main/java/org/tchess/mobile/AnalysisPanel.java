@@ -31,13 +31,19 @@ final class AnalysisPanel extends ScrollView {
 
   void display(Map<Integer, Engine.Info> infos, boolean compact, String message) {
     empty.setVisibility(infos.isEmpty() ? VISIBLE : GONE);
+    boolean setup = Engine.WEIGHTS_NEEDED.equals(message);
+    empty.setOnClickListener(setup ? view -> a.menus.weightsHelp() : null);
+    empty.setClickable(setup);
+    empty.setTextColor(setup ? Ui.GREEN : Ui.MUTED);
     String last = a.game.node().getCnMove();
     empty.setText(
-        !message.isEmpty()
-            ? message
-            : a.analysis
-                ? "正在计算推荐着法…"
-                : a.game.ply() > 0 && last != null ? "上一着  " + last : "初始局面");
+        setup
+            ? "点此导入皮卡鱼棋力权重"
+            : !message.isEmpty()
+                ? message
+                : a.analysis
+                    ? "正在计算推荐着法…"
+                    : a.game.ply() > 0 && last != null ? "上一着  " + last : "初始局面");
     HashSet<Integer> kept = new HashSet<>();
     for (Engine.Info info : infos.values()) {
       if (compact && !kept.isEmpty()) break;

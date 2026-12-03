@@ -766,7 +766,9 @@ public final class MainActivity extends Activity {
   }
 
   private boolean canTouch() {
-    return !scoring && !playing && (analysis || paused || !engineSide());
+    return !scoring
+        && !playing
+        && (analysis || paused || !engineSide() || prefs.engine().needsWeights(this));
   }
 
   void tapBoard(int square) {
@@ -849,6 +851,7 @@ public final class MainActivity extends Activity {
     paused = !analysis;
     switchTab(1);
     refreshSearch();
+    if (analysis && prefs.engine().needsWeights(this)) menus.weightsHelp();
   }
 
   private void setAnalysis(boolean enabled) {
@@ -958,6 +961,14 @@ public final class MainActivity extends Activity {
       return;
     }
     Engine.Config config = prefs.engine();
+    if (config.needsWeights(this)) {
+      once = false;
+      scoring = false;
+      message = Engine.WEIGHTS_NEEDED;
+      updateStatus();
+      drawPanel();
+      return;
+    }
     String restriction = "";
     if (!excluded.isEmpty()) {
       List<String> rest = new ArrayList<>();

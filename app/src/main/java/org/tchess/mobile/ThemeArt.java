@@ -16,13 +16,12 @@ final class ThemeArt {
           return bmp.getAllocationByteCount();
         }
       };
-  final Typeface kai, desktop;
+  final Typeface kai;
   final Context context;
 
   ThemeArt(Context ctx) {
     context = ctx.getApplicationContext();
     kai = Typeface.createFromAsset(context.getAssets(), "font/board-kai.ttf");
-    desktop = Typeface.createFromAsset(context.getAssets(), "font/chessman.ttf");
   }
 
   static String selected(Preferences prefs, boolean board) {
@@ -264,7 +263,7 @@ final class ThemeArt {
         p.setStrokeWidth(3);
         c.drawCircle(72, 72, 60, p);
         p.setStyle(Paint.Style.FILL);
-        p.setTypeface(classic ? desktop : Typeface.create("serif", Typeface.BOLD));
+        p.setTypeface(classic ? Typeface.DEFAULT_BOLD : Typeface.create("serif", Typeface.BOLD));
         p.setTextSize(91);
         glyph =
             classic

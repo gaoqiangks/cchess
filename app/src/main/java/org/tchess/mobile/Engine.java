@@ -9,9 +9,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** One serial protocol owner. A new board invalidates all callbacks for the old board. */
 final class Engine implements AutoCloseable {
+  static final String WEIGHTS_NEEDED = "请在引擎管理中导入皮卡鱼权重";
+
   static final class Config {
     final String name, path, protocol, options;
     final int threads, hash, multi;
@@ -35,6 +38,24 @@ final class Engine implements AutoCloseable {
 
     String key() {
       return path + "\n" + protocol + "\n" + options + "\n" + threads + " " + hash + " " + multi;
+    }
+
+    File builtinWeights(Context ctx) {
+      // Older installations already have a private copy at this path.
+      String name = "pikafish-20260906.nnue";
+      for (String line : options.split("\n")) {
+        int sep = line.indexOf('=');
+        if (sep > 0 && line.substring(0, sep).trim().equalsIgnoreCase("EvalFile"))
+          name = line.substring(sep + 1).trim();
+      }
+      File selected = new File(name);
+      return selected.isAbsolute() ? selected : new File(ctx.getFilesDir(), name);
+    }
+
+    boolean needsWeights(Context ctx) {
+      if (!path.isEmpty()) return false;
+      File weights = builtinWeights(ctx);
+      return !weights.isFile() || weights.length() == 0;
     }
   }
 
@@ -121,6 +142,34 @@ final class Engine implements AutoCloseable {
     ctx = c.getApplicationContext();
   }
 
+  // Run on an I/O worker so that a failed import leaves the previous configuration usable.
+  static void verifyBuiltinWeights(Context ctx, File file) throws Exception {
+    Config cfg = new Config("皮卡鱼", "", "uci", "EvalFile=" + file.getAbsolutePath(), 1, 16, 1);
+    CountDownLatch done = new CountDownLatch(1);
+    AtomicReference<String> move = new AtomicReference<>("");
+    try (Engine probe = new Engine(ctx)) {
+      probe.submit(
+          cfg,
+          Position.START,
+          "",
+          "depth 1",
+          "",
+          new Listener() {
+            public void best(String value) {
+              move.set(value);
+              done.countDown();
+            }
+
+            public void error(String error) {
+              done.countDown();
+            }
+          });
+      if (!done.await(45, TimeUnit.SECONDS)) throw new IOException("验证权重超时，请重试");
+      if (!Position.parse(Position.START).legal(move.get()))
+        throw new IOException("皮卡鱼无法使用这个文件。请解压官方 2026-09-06 发布包，选择其中的 pikafish.nnue。");
+    }
+  }
+
   void cancel() {
     generation.incrementAndGet();
   }
@@ -144,6 +193,7 @@ final class Engine implements AutoCloseable {
         () -> {
           if (ticket != generation.get()) return;
           try {
+            if (go != null && cfg.needsWeights(ctx)) throw new IOException(WEIGHTS_NEEDED);
             connect(cfg);
             List<String> copy = new ArrayList<>(options);
             post(ticket, () -> listener.options(copy));
@@ -203,8 +253,6 @@ final class Engine implements AutoCloseable {
             ? new File(ctx.getApplicationInfo().nativeLibraryDir, "libpikafish.so")
             : new File(cfg.path);
     if (!exe.isFile() || !exe.canExecute()) throw new IOException("此引擎未安装，或不兼容设备架构");
-    File weights = new File(dir, "pikafish-20260906.nnue");
-    if (built) Detector.unpack(ctx, "engine/pikafish.nnue", weights);
     if (closed) throw new IOException("引擎已关闭");
     Process p =
         new ProcessBuilder(exe.getAbsolutePath()).directory(dir).redirectErrorStream(true).start();
@@ -235,11 +283,14 @@ final class Engine implements AutoCloseable {
     option(cfg, "Hash", String.valueOf(cfg.hash));
     if (cfg.multi > 1 || opts.stream().anyMatch(x -> x.contains("MultiPV")))
       option(cfg, "MultiPV", String.valueOf(cfg.multi));
-    if (built) option(cfg, "EvalFile", weights.getPath());
     for (String line : cfg.options.split("\n")) {
       int sep = line.indexOf('=');
-      if (sep > 0) option(cfg, line.substring(0, sep).trim(), line.substring(sep + 1).trim());
+      if (sep <= 0) continue;
+      String name = line.substring(0, sep).trim();
+      if (!built || !name.equalsIgnoreCase("EvalFile"))
+        option(cfg, name, line.substring(sep + 1).trim());
     }
+    if (built && !cfg.needsWeights(ctx)) option(cfg, "EvalFile", cfg.builtinWeights(ctx).getPath());
     send("isready");
     await("readyok", null);
     profileKey = cfg.key();
