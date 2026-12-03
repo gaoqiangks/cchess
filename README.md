@@ -1,6 +1,15 @@
-# TCHESS 安卓移植版 0.2.3
+# cchess · TCHESS 安卓版
 
-这是基于 sojourners 的 TCHESS V2.0 开发的非官方原生安卓应用。棋盘、摆局、棋谱、引擎设置和文件操作均可用触摸完成。适配 Android 8.0 及以上的 64 位 ARM 手机，也提供 x86_64 版本。中国象棋引擎、NNUE 权重、棋盘识别模型均已打包。安装后首次启动可以处于飞行模式。
+这是基于 sojourners 的 TCHESS V2.0 开发的非官方原生安卓应用，供学习、对弈和复盘使用。支持从相册识别象棋局面、手动摆子、皮卡鱼引擎分析和棋谱管理。内置引擎、NNUE 权重和识图模型，安装后即可离线使用。支持 Android 8.0 及以上的 ARM64 手机和 x86_64 设备。
+
+**[下载安卓安装包 0.2.3](https://github.com/gaoqiangks/cchess/releases/download/v0.2.3/TCHESS-Android-0.2.3.apk)** · [版本说明与源码](https://github.com/gaoqiangks/cchess/releases/tag/v0.2.3)
+
+移植代码采用 GPLv3。内置的皮卡鱼棋力权重另有许可，商业使用须取得授权。[来源与许可](#来源与许可)
+
+<p>
+  <img src="docs/screenshots/analysis.png" width="230" alt="皮卡鱼分析局面，红黑招法每行四着">
+  <img src="docs/screenshots/position-editor.png" width="230" alt="编辑局面，选择行棋方、摆放棋子和撤销">
+</p>
 
 ## 在手机上使用
 
@@ -26,7 +35,7 @@
 .\gradlew.bat :app:assembleRelease :app:lintRelease
 ```
 
-Linux 或 macOS 可使用 `./gradlew`。调试包在 `app/build/outputs/apk/debug/`。发布任务生成未签名的 APK，可以用自己的 Android 发布密钥和 `apksigner` 签名。交付的 APK 已签名，签名私钥单独保存在构建机上。
+Linux 或 macOS 可使用 `./gradlew`。调试包在 `app/build/outputs/apk/debug/`。发布任务生成未签名的 APK，可以用自己的 Android 发布密钥和 `apksigner` 签名。GitHub Releases 提供已签名的安装包。
 
 | 路径 | 内容 |
 | --- | --- |
@@ -71,7 +80,7 @@ adb shell am instrument -w -e class org.tchess.mobile.PortTests,org.tchess.mobil
 
 - 榉木棋盘棋面字形取自 [霞鹜文楷 TC](https://github.com/lxgw/LxgwWenkaiTC)，打包为只含棋面用字的字体子集。其 SIL Open Font License 1.1 版权声明在 `app/src/main/assets/licenses/Board-OFL.txt`。
 
-- 桌面版源码、棋谱数据结构、识别模型、原版皮肤、字体、声音和测试图片来自 [TCHESS V2.0](https://github.com/sojourners/public-Xiangqi/tree/3f2bfa8373d171509987aaa91f9b6f38efa998f5)。保留原项目的 GPLv3 文本及声明。安卓移植代码随源码提供，采用 GPLv3。
-- 皮卡鱼源自 [Pikafish 2026-09-06](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06)，提交 `4c17cee11f888ae1d48a9494f2e2239f019f0a1f`。引擎代码采用 GPLv3。官方 NNUE 权重适用独立许可，未经许可不得用于商业用途。完整原文在 `app/src/main/assets/licenses/NNUE-License.md`。
+- 桌面版棋规、棋谱编解码、识图模型、原版皮肤、字体、声音和测试图片来自 TCHESS V2.0。安卓移植代码采用 [GPLv3](LICENSE)。上游 README 同时标注 GPLv3 并声明“禁止未经授权用于商业用途”，拟商用者应另行核对上游代码和素材的授权范围。[上游原版声明](https://github.com/sojourners/public-Xiangqi/blob/3f2bfa8373d171509987aaa91f9b6f38efa998f5/README.md#声明)
+- 皮卡鱼引擎来自 [Pikafish 2026-09-06](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06)，提交 `4c17cee11f888ae1d48a9494f2e2239f019f0a1f`。引擎代码采用 GPLv3。内置的官方棋力权重 `pikafish.nnue` 及其衍生权重适用独立许可，商业使用须取得皮卡鱼授权。[权重许可全文](app/src/main/assets/licenses/NNUE-License.md) · [官方授权页](https://www.pikafish.com/list.html?lang=zh-CN)
 - [ONNX Runtime](https://github.com/microsoft/onnxruntime) 使用 MIT 许可。Android apksig 使用 Apache License 2.0。许可证和第三方声明保存在 `app/src/main/assets/licenses/`。
 - 内置文件 SHA-256：`pikafish.nnue` 为 `7d13d73569a9b571ba0eb20cf1596247bc2a42738967e61afef6482b231e900e`，`yolov11.onnx` 为 `c7a75c66256b15c4274df62cead6b8b00c20e0a17999961b891dda511b2cda39`。
