@@ -53,7 +53,20 @@ final class Preferences {
   }
 
   Engine.Config engine() {
-    String id = text("engineId", "builtin");
+    return engine(text("engineId", "builtin"));
+  }
+
+  List<String> engines() {
+    List<String> ids = list("engineIds");
+    if (!flag("builtinRemoved", false)) ids.add(0, "builtin");
+    return ids;
+  }
+
+  int engineNumber(String id, String key, int fallback) {
+    return number("engine:" + id + ":" + key, number(key, fallback));
+  }
+
+  Engine.Config engine(String id) {
     String path = text("path:" + id, "");
     int slash = id.indexOf('/');
     if (slash > 0) {
@@ -68,20 +81,23 @@ final class Preferences {
       }
     }
     return new Engine.Config(
-        text("name:" + id, "皮卡鱼"),
+        text("name:" + id, id.equals("builtin") ? "皮卡鱼" : "引擎"),
         path,
         text("protocol:" + id, "uci"),
         text("options:" + id, ""),
-        number("threads", 2),
-        number("hash", 32),
-        number("multi", 1));
+        engineNumber(id, "threads", 2),
+        engineNumber(id, "hash", 32),
+        engineNumber(id, "multi", 1));
   }
 
   String go() {
-    String mode = text("mode", "movetime");
+    String id = text("engineId", "builtin");
+    String mode = text("engine:" + id + ":mode", text("mode", "movetime"));
     return mode
         + " "
-        + number(
-            "value:" + mode, mode.equals("movetime") ? 1000 : mode.equals("depth") ? 12 : 50000);
+        + engineNumber(
+            id,
+            "value:" + mode,
+            mode.equals("movetime") ? 1000 : mode.equals("depth") ? 12 : 50000);
   }
 }

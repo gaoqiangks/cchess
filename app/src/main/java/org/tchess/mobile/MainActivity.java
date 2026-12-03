@@ -21,6 +21,7 @@ public final class MainActivity extends Activity {
   Ui ui;
   Preferences prefs;
   Session session;
+  RecordCatalog records;
   Game game, parentGame;
   Books books;
   Engine engine;
@@ -30,7 +31,7 @@ public final class MainActivity extends Activity {
   private LinearLayout root, body, boardArea, detail, header, editorArea;
   private FrameLayout panel;
   private TextView status, summary;
-  private LinearLayout panelTabs, extraTools, bottomTools;
+  private LinearLayout panelTabs, statusRow, extraTools, bottomTools;
   private ToolButton redControl,
       blackControl,
       analysisControl,
@@ -100,6 +101,8 @@ public final class MainActivity extends Activity {
     engine = new Engine(this);
     session = new Session(this);
     game = session.restore();
+    records = new RecordCatalog(this, prefs);
+    session.id = records.bind(session.uri.isEmpty() ? null : Uri.parse(session.uri), session.id);
     files = new DocumentActions(this);
     menus = new Menus(this);
     files.restore(state);
@@ -163,6 +166,7 @@ public final class MainActivity extends Activity {
     root = ui.col();
     root.setBackgroundColor(Ui.PAPER);
     status = null;
+    statusRow = null;
     summary = null;
     panel = null;
     panelTabs = null;
@@ -283,7 +287,7 @@ public final class MainActivity extends Activity {
     panelTabs = ui.bar(detail, 43);
     renderTabs();
     ui.line(detail);
-    LinearLayout statusRow = ui.bar(detail, 27);
+    statusRow = ui.bar(detail, 27);
     statusRow.setPadding(ui.d(12), 0, ui.d(12), 0);
     status = ui.label("", 12, Ui.GREEN);
     status.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -294,7 +298,6 @@ public final class MainActivity extends Activity {
     summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
     statusRow.addView(summary, new LinearLayout.LayoutParams(0, -1, 1));
     summary.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-    if (!prefs.flag("status", true)) statusRow.setVisibility(View.GONE);
     panel = new FrameLayout(this);
     detail.addView(panel, new LinearLayout.LayoutParams(-1, 0, 1));
     ui.line(root);
@@ -335,15 +338,15 @@ public final class MainActivity extends Activity {
           menus.branches();
           return true;
         });
-    ui.tool(
-        bottomTools,
-        EDIT,
-        "摆子",
-        "编辑棋盘局面",
-        () -> enterEditor(Position.copy(game.pos().cells), game.pos().red, false));
+    ui.tool(bottomTools, EDIT, "摆子", "编辑棋盘局面", () -> enterEditor(game.pos().cells, game.pos().red));
     ui.tool(bottomTools, SAVE, "存谱", "保存当前棋谱", () -> files.save(false));
     ui.tool(bottomTools, TURN, "换先", "交换当前局面行棋方", this::changeTurn);
-    ui.tool(bottomTools, PHOTO, "识图", "从手机选择棋盘图片", () -> files.pick(DocumentActions.IMAGE));
+    ui.tool(bottomTools, PHOTO, "识图", "从手机选择棋盘图片", () -> files.pick(DocumentActions.IMAGE))
+        .setOnLongClickListener(
+            v -> {
+              menus.position();
+              return true;
+            });
     drawBoard();
     updateStatus();
     drawPanel();
@@ -366,11 +369,11 @@ public final class MainActivity extends Activity {
       header.addView(ui.button("完成", true, this::finishEditor), ui.d(63), ui.d(36));
       return;
     }
-    if (parentGame != null) ui.tool(header, UNDO, "主局", "返回主局", this::exitStudy);
-    else ui.tool(header, MENU, "菜单", "打开功能菜单", menus::main);
-    ui.tool(header, NEW, "新局", "新建棋局", menus::newGame);
-    redControl = ui.tool(header, RED, "红方", "引擎执红，点按切换", () -> toggleEngineSide(true));
-    blackControl = ui.tool(header, BLACK, "黑方", "引擎执黑，点按切换", () -> toggleEngineSide(false));
+    if (parentGame != null) addHeaderButton(UNDO, "主局", "返回主局", this::exitStudy);
+    else addHeaderButton(MENU, "菜单", "打开功能菜单", menus::main);
+    addHeaderButton(NEW, "新局", "新建棋局", () -> newGame(mode));
+    redControl = addHeaderButton(RED, "红方", "引擎执红，点按切换", () -> toggleEngineSide(true));
+    blackControl = addHeaderButton(BLACK, "黑方", "引擎执黑，点按切换", () -> toggleEngineSide(false));
     redControl.setOnLongClickListener(
         v -> {
           menus.mode();
@@ -381,10 +384,16 @@ public final class MainActivity extends Activity {
           menus.mode();
           return true;
         });
-    analysisControl = ui.tool(header, ANALYSE, "分析", "开始或停止持续分析", this::toggleAnalysis);
-    ui.tool(header, NOW, "出招", "立即出招", this::immediate);
-    ui.tool(header, ALTERNATIVE, "换招", "换一招", this::alternative);
-    ui.tool(header, FLIP, "翻转", "翻转棋盘视角", this::flip);
+    analysisControl = addHeaderButton(ANALYSE, "分析", "开始或停止持续分析", this::toggleAnalysis);
+    addHeaderButton(ALTERNATIVE, "换招", "换一招", this::alternative);
+    addHeaderButton(FLIP, "翻转", "翻转棋盘视角", this::flip);
+  }
+
+  private ToolButton addHeaderButton(
+      ToolButton.Icon icon, String name, String description, Runnable action) {
+    ToolButton button = ui.tool(header, icon, name, description, action);
+    button.styleHeader(ui);
+    return button;
   }
 
   private void toggleEngineSide(boolean red) {
@@ -444,6 +453,7 @@ public final class MainActivity extends Activity {
     tab = value;
     prefs.set("panelTab", value);
     renderTabs();
+    updateStatus();
     drawPanel();
     if (tab == 2) inspectBooks();
   }
@@ -487,6 +497,8 @@ public final class MainActivity extends Activity {
 
   private void updateStatus() {
     if (editing || status == null) return;
+    statusRow.setVisibility(
+        prefs.flag("status", true) && !(analysis && tab == 1) ? View.VISIBLE : View.GONE);
     String turn = game.pos().red ? "红方" : "黑方";
     status.setText(
         (parentGame == null ? "" : "推演 · ")
@@ -814,6 +826,7 @@ public final class MainActivity extends Activity {
   }
 
   void pickMode(Mode m) {
+    if (m != Mode.BOTH_HUMAN && !requireEngine()) return;
     halt();
     mode = m;
     prefs.set("modePlay", m.ordinal());
@@ -823,6 +836,7 @@ public final class MainActivity extends Activity {
   }
 
   void toggleAnalysis() {
+    if (!analysis && !requireEngine()) return;
     boolean enable = !analysis;
     halt();
     analysis = enable;
@@ -892,6 +906,12 @@ public final class MainActivity extends Activity {
 
   private void inspectBooks() {
     if (tab == 2 && !thinking && !editing) refreshSearch();
+  }
+
+  private boolean requireEngine() {
+    if (!prefs.text("engineId", "builtin").isEmpty()) return true;
+    notice("请先在「引擎管理」中添加引擎");
+    return false;
   }
 
   private void startSearch(int token) {
@@ -1003,8 +1023,9 @@ public final class MainActivity extends Activity {
   }
 
   private void delayedMove(int token, String move, boolean book) {
-    String key = book ? "bookDelay" : "engineDelay";
-    int lo = prefs.number(key + "Min", 0), hi = prefs.number(key + "Max", 0);
+    String id = prefs.text("engineId", "builtin");
+    int lo = book ? prefs.number("bookDelayMin", 0) : prefs.engineNumber(id, "engineDelayMin", 0);
+    int hi = book ? prefs.number("bookDelayMax", 0) : prefs.engineNumber(id, "engineDelayMax", 0);
     long delay = lo + (hi > lo ? new Random().nextInt(hi - lo + 1) : 0);
     main.postDelayed(
         () -> {
@@ -1014,6 +1035,7 @@ public final class MainActivity extends Activity {
   }
 
   void immediate() {
+    if (!requireEngine()) return;
     if (thinking && !analysis) {
       engine.moveNow();
       return;
@@ -1026,6 +1048,7 @@ public final class MainActivity extends Activity {
   }
 
   void alternative() {
+    if (!requireEngine()) return;
     String previous = lastSuggestion;
     if (!thinking && game.ply() > 0 && !engineSide() && mode != Mode.BOTH_HUMAN) {
       previous = game.node().getMove();
@@ -1045,6 +1068,7 @@ public final class MainActivity extends Activity {
   }
 
   void probe(Runnable done) {
+    if (!requireEngine()) return;
     halt();
     engine.submit(
         prefs.engine(),
@@ -1099,6 +1123,7 @@ public final class MainActivity extends Activity {
   }
 
   void scoreLine() {
+    if (!requireEngine()) return;
     if (scoring) {
       finishScore();
       return;
@@ -1126,11 +1151,12 @@ public final class MainActivity extends Activity {
   }
 
   private void persist() {
-    if (session != null && game != null)
-      session.queue(
-          parentGame == null ? game : parentGame,
-          prefs.text("auto", ""),
-          s -> main.post(() -> notice(s)));
+    if (session == null || game == null) return;
+    Game current = parentGame == null ? game : parentGame;
+    boolean auto = records.auto(session.id);
+    String extra = auto ? prefs.text("auto", "") : "";
+    session.queue(current, "txq".equals(extra) ? "" : extra, s -> main.post(() -> notice(s)));
+    if (auto) files.autosave(current);
   }
 
   void replace(Game next, String name, String uri) {
@@ -1142,26 +1168,23 @@ public final class MainActivity extends Activity {
   }
 
   private void replace(Game next, String name, String uri, Mode nextMode) {
-    Runnable go =
-        () -> {
-          halt();
-          parentGame = null;
-          game = next;
-          session.reset(name, uri);
-          if (nextMode != null) {
-            mode = nextMode;
-            prefs.set("modePlay", mode.ordinal());
-          }
-          selected = -1;
-          excluded.clear();
-          editing = false;
-          paused = !next.manual.getHead().getList().isEmpty();
-          makeLayout();
-          persistSoon();
-          refreshSearch();
-        };
-    if (session.dirty && parentGame == null) ui.confirm("替换当前棋谱", "当前棋谱有未手动保存的修改。确定打开新局面？", go);
-    else go.run();
+    if (records.auto(session.id)) persist();
+    halt();
+    parentGame = null;
+    game = next;
+    session.reset(name, uri);
+    session.id = records.bind(uri.isEmpty() ? null : Uri.parse(uri), session.id);
+    if (nextMode != null) {
+      mode = nextMode;
+      prefs.set("modePlay", mode.ordinal());
+    }
+    selected = -1;
+    excluded.clear();
+    editing = false;
+    paused = !next.manual.getHead().getList().isEmpty();
+    makeLayout();
+    persistSoon();
+    refreshSearch();
   }
 
   void study() {
@@ -1209,11 +1232,11 @@ public final class MainActivity extends Activity {
         });
   }
 
-  void enterEditor(char[][] b, boolean red, boolean fromImage) {
-    enterEditor(b, red, fromImage, new BitSet(90));
+  void enterEditor(char[][] b, boolean red) {
+    enterEditor(b, red, new BitSet(90));
   }
 
-  void enterEditor(char[][] b, boolean red, boolean fromImage, BitSet review) {
+  void enterEditor(char[][] b, boolean red, BitSet review) {
     halt();
     reviewSquares = review;
     editHistory.clear();
@@ -1223,8 +1246,6 @@ public final class MainActivity extends Activity {
     brush = '~';
     editSelected = -1;
     makeLayout();
-    if (fromImage)
-      notice(reviewSquares.isEmpty() ? "请核对棋子和行棋方，确认后点「完成」" : "橙框标出识别存疑的位置，点格核对后可补子或移除");
   }
 
   void cancelEditor() {
@@ -1446,8 +1467,12 @@ public final class MainActivity extends Activity {
   }
 
   <T> void job(String title, Callable<T> task, Consumer<T> ok) {
+    job(io, title, task, ok);
+  }
+
+  <T> void job(Executor executor, String title, Callable<T> task, Consumer<T> ok) {
     ProgressDialog dialog = ProgressDialog.show(this, null, title, true, false);
-    io.execute(
+    executor.execute(
         () -> {
           try {
             T value = task.call();
@@ -1499,6 +1524,7 @@ public final class MainActivity extends Activity {
       return;
     }
     if (result == RESULT_OK) files.result(code, intent);
+    else files.cancelled(code);
   }
 
   @Override

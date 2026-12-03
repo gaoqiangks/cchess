@@ -26,12 +26,26 @@ final class DocumentActions {
       WEIGHT = 109;
   private final MainActivity a;
   private Detector detector;
-  static final int BINARY = 110, INSTALL_PERMISSION = 111, INSTALL_PACK = 112;
+  static final int BINARY = 110,
+      INSTALL_PERMISSION = 111,
+      INSTALL_PACK = 112,
+      SAVE_DIRECTORY = 113,
+      CHANGE_DIRECTORY = 114,
+      BROWSE_SAVE_DIRECTORY = 115;
+  private static final String SAVE_FOLDER = "TCHESS棋谱";
+  private static final int READ_WRITE =
+      Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
   private String packId = "", packFile = "";
-  private String pendingExt = "txq";
+  private String weightEngine = "";
+  private EditText weightOptions;
   private File staged;
-  private String stagedSession = "";
+  private String stagedSession = "", stagedTitle = "";
   private long stagedRevision;
+  private Game savedStudy;
+  private Uri savedStudyFile;
+  private String lastAutoId = "";
+  private long lastAutoRevision = -1;
+  private Game lastAutoGame;
 
   DocumentActions(MainActivity a) {
     this.a = a;
@@ -39,21 +53,23 @@ final class DocumentActions {
 
   void restore(Bundle state) {
     if (state == null) return;
-    pendingExt = state.getString("pendingExt", "txq");
+    stagedTitle = state.getString("stagedTitle", "");
     stagedSession = state.getString("stagedSession", "");
     stagedRevision = state.getLong("stagedRevision", -1);
     packId = state.getString("packId", "");
     packFile = state.getString("packFile", "");
+    weightEngine = state.getString("weightEngine", "");
     String stage = state.getString("stage", "");
     if (!stage.isEmpty()) staged = new File(a.getCacheDir(), new File(stage).getName());
   }
 
   void state(Bundle b) {
-    b.putString("pendingExt", pendingExt);
+    b.putString("stagedTitle", stagedTitle);
     b.putString("stagedSession", stagedSession);
     b.putLong("stagedRevision", stagedRevision);
     b.putString("packId", packId);
     b.putString("packFile", packFile);
+    b.putString("weightEngine", weightEngine);
     if (staged != null) b.putString("stage", staged.getName());
   }
 
@@ -70,7 +86,9 @@ final class DocumentActions {
       openAlbum();
       return;
     }
-    boolean tree = kind == SKIN || kind == TREE;
+    boolean saveDirectory =
+        kind == SAVE_DIRECTORY || kind == CHANGE_DIRECTORY || kind == BROWSE_SAVE_DIRECTORY;
+    boolean tree = kind == SKIN || kind == TREE || saveDirectory;
     Intent i = new Intent(tree ? Intent.ACTION_OPEN_DOCUMENT_TREE : Intent.ACTION_OPEN_DOCUMENT);
     if (!tree) {
       i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -78,7 +96,20 @@ final class DocumentActions {
     }
     i.addFlags(
         Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-    if (kind == OPEN || kind == TREE) i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+    if (kind == OPEN || kind == TREE || saveDirectory)
+      i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+    if (saveDirectory) {
+      Uri start = authorizedSaveTree();
+      if (start == null)
+        start =
+            DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents", "primary:Documents");
+      else
+        start =
+            DocumentsContract.buildDocumentUriUsingTree(
+                start, DocumentsContract.getTreeDocumentId(start));
+      i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, start);
+    }
     a.startActivityForResult(i, kind);
   }
 
@@ -138,9 +169,33 @@ final class DocumentActions {
 
   void result(int kind, Intent intent) {
     Uri uri = intent == null ? null : intent.getData();
-    if (uri == null) return;
+    if (uri == null) {
+      cancelled(kind);
+      return;
+    }
     if (kind == IMAGE) {
       image(uri);
+      return;
+    }
+    if (kind == SAVE_DIRECTORY || kind == CHANGE_DIRECTORY || kind == BROWSE_SAVE_DIRECTORY) {
+      try {
+        a.getContentResolver().takePersistableUriPermission(uri, READ_WRITE);
+      } catch (SecurityException e) {
+        cancelled(kind);
+        a.error(new IOException("未取得文件夹的读写权限，请选择可写入的文件夹。", e));
+        return;
+      }
+      if (kind == SAVE_DIRECTORY) write(uri, true);
+      else
+        a.job(
+            "正在打开棋谱目录",
+            () -> recordFolder(uri),
+            folder -> {
+              a.prefs.set("saveTree", uri.toString());
+              if (kind == BROWSE_SAVE_DIRECTORY)
+                directory(uri, DocumentsContract.getDocumentId(folder));
+              else a.notice("默认存谱目录已设为「" + SAVE_FOLDER + "」");
+            });
       return;
     }
     int flags =
@@ -164,7 +219,7 @@ final class DocumentActions {
         open(uri);
         break;
       case WRITE:
-        write(uri);
+        write(uri, false);
         break;
       case BOARD_PNG:
         exportBoard(uri);
@@ -237,6 +292,7 @@ final class DocumentActions {
     try {
       if (ok) {
         EnginePacks.register(a, a.prefs, packId);
+        a.menus.refreshEngineList();
         a.probe(() -> a.notice("已连接 " + a.prefs.engine().name));
       } else a.notice("安装未完成，原引擎配置仍可使用");
     } catch (Exception e) {
@@ -249,8 +305,26 @@ final class DocumentActions {
     }
   }
 
+  void pickWeight(String id, EditText options) {
+    weightEngine = id;
+    weightOptions = options;
+    pick(WEIGHT);
+  }
+
+  private String withWeight(String options, File file) {
+    List<String> all = new ArrayList<>();
+    for (String line : options.split("\n"))
+      if (!line.trim().isEmpty() && !line.trim().toLowerCase(Locale.ROOT).startsWith("evalfile="))
+        all.add(line);
+    all.add("EvalFile=" + file.getAbsolutePath());
+    return String.join("\n", all);
+  }
+
   private void importWeight(Uri uri) {
-    String id = a.prefs.text("engineId", "builtin");
+    String id = weightEngine.isEmpty() ? a.prefs.text("engineId", "builtin") : weightEngine;
+    EditText field = weightOptions;
+    weightOptions = null;
+    weightEngine = "";
     a.job(
         "正在复制引擎权重",
         () -> {
@@ -267,14 +341,10 @@ final class DocumentActions {
           }
         },
         file -> {
-          List<String> options = new ArrayList<>();
-          for (String line : a.prefs.text("options:" + id, "").split("\n"))
-            if (!line.trim().isEmpty() && !line.toLowerCase(Locale.ROOT).startsWith("evalfile="))
-              options.add(line);
-          options.add("EvalFile=" + file.getAbsolutePath());
-          a.prefs.set("options:" + id, String.join("\n", options));
-          a.refreshSearch();
-          a.notice("权重文件已设为当前引擎的 EvalFile");
+          a.prefs.set("options:" + id, withWeight(a.prefs.text("options:" + id, ""), file));
+          if (field != null) field.setText(withWeight(field.getText().toString(), file));
+          if (id.equals(a.prefs.text("engineId", "builtin"))) a.refreshSearch();
+          a.notice("已更新「" + a.prefs.engine(id).name + "」的权重文件");
         });
   }
 
@@ -319,69 +389,290 @@ final class DocumentActions {
   }
 
   void save(boolean as) {
-    if (!as && !a.session.uri.isEmpty() && a.parentGame == null) {
-      pendingExt = Records.extension(a.session.name);
-      if (stage(pendingExt)) write(Uri.parse(a.session.uri));
+    if (!as) {
+      if (!stage("txq")) return;
+      Uri tree = authorizedSaveTree();
+      if (tree == null) pick(SAVE_DIRECTORY);
+      else write(tree, true);
       return;
     }
     a.ui.choose(
         "另存为棋谱",
         new String[] {"TXQ · 完整棋谱树和评分", "PGN · 当前线路文本", "XQF · 象棋演播室", "CBR · 象棋桥"},
         i -> {
-          pendingExt = Records.FORMATS[i];
-          if (stage(pendingExt))
-            create(WRITE, title() + "." + pendingExt, "application/octet-stream");
+          String ext = Records.FORMATS[i];
+          if (stage(ext)) create(WRITE, stagedTitle + "." + ext, "application/octet-stream");
         });
   }
 
+  private Uri authorizedSaveTree() {
+    String saved = a.prefs.text("saveTree", "");
+    if (!saved.isEmpty())
+      for (UriPermission grant : a.getContentResolver().getPersistedUriPermissions())
+        if (grant.isReadPermission()
+            && grant.isWritePermission()
+            && saved.equals(grant.getUri().toString())) return grant.getUri();
+    return null;
+  }
+
+  private Uri recordFolder(Uri tree) throws IOException {
+    String id = DocumentsContract.getTreeDocumentId(tree);
+    Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, id);
+    ContentResolver resolver = a.getContentResolver();
+    try (Cursor row =
+        resolver.query(parent, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+      if (row == null || !row.moveToFirst()) throw new FileNotFoundException();
+      if (SAVE_FOLDER.equals(row.getString(0))) return parent;
+    } catch (FileNotFoundException | SecurityException e) {
+      if (tree.toString().equals(a.prefs.text("saveTree", ""))) a.prefs.set("saveTree", "");
+      throw new IOException("保存位置已不可用。请再次选择默认存谱文件夹。", e);
+    }
+    for (Entry e : children(tree, id))
+      if (e.dir && SAVE_FOLDER.equals(e.name)) return e.uri;
+      else if (SAVE_FOLDER.equals(e.name)) throw new IOException("所选位置已有同名文件，请选择其他文件夹。");
+    Uri folder =
+        DocumentsContract.createDocument(
+            resolver, parent, DocumentsContract.Document.MIME_TYPE_DIR, SAVE_FOLDER);
+    if (folder == null) throw new IOException("无法新建「" + SAVE_FOLDER + "」文件夹");
+    return folder;
+  }
+
   private String title() {
-    String s = a.game.manual.getName();
-    return s == null || s.trim().isEmpty() ? "我的棋谱" : s.trim().replaceAll("[\\\\/:*?\"<>|]", "_");
+    return title(a.game, a.parentGame == null ? a.session.name : "");
+  }
+
+  private String title(Game game, String source) {
+    String s = game.manual.getName();
+    if (s == null || s.trim().isEmpty()) {
+      int dot = source.lastIndexOf('.');
+      if (dot > 0) s = source.substring(0, dot);
+    }
+    if (s == null || s.trim().isEmpty()) return "我的棋谱";
+    String base = s.trim().replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
+    return base.substring(
+        0, base.offsetByCodePoints(0, Math.min(56, base.codePointCount(0, base.length()))));
   }
 
   private boolean stage(String ext) {
     try {
-      if (staged != null) staged.delete();
+      discardStage();
+      stagedTitle = title();
       staged = File.createTempFile("export-", "." + ext, a.getCacheDir());
       Records.save(a.game.manual, ext, staged);
       stagedSession = a.parentGame == null ? a.session.id : "";
       stagedRevision = a.session.revision;
       return true;
     } catch (Exception e) {
+      discardStage();
       a.error(e);
       return false;
     }
   }
 
-  private void write(Uri uri) {
+  private void discardStage() {
+    if (staged != null) staged.delete();
+    staged = null;
+  }
+
+  void cancelled(int kind) {
+    if (kind == SAVE_DIRECTORY || kind == WRITE) discardStage();
+    if (kind == WEIGHT) {
+      weightOptions = null;
+      weightEngine = "";
+    }
+  }
+
+  private void copyRecord(File source, Uri dest) throws IOException {
+    try (InputStream input = new FileInputStream(source);
+        OutputStream output = a.getContentResolver().openOutputStream(dest, "wt")) {
+      if (output == null) throw new IOException("不能写入所选文件");
+      Records.copy(input, output, Records.MAX_BYTES);
+    }
+  }
+
+  private Entry saveInFolder(Uri tree, Uri associated, String base, File source)
+      throws IOException {
+    Uri folder = recordFolder(tree);
+    String previousId =
+        associated != null
+                && tree.getAuthority().equals(associated.getAuthority())
+                && DocumentsContract.isDocumentUri(a, associated)
+            ? DocumentsContract.getDocumentId(associated)
+            : "";
+    Set<String> used = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    for (Entry e : children(tree, DocumentsContract.getDocumentId(folder))) {
+      if (!e.dir
+          && Records.extension(e.name).equals("txq")
+          && DocumentsContract.getDocumentId(e.uri).equals(previousId)) {
+        File backup = File.createTempFile("previous-", ".txq", a.getCacheDir());
+        try {
+          toFile(e.uri, backup, Records.MAX_BYTES);
+          try {
+            copyRecord(source, e.uri);
+          } catch (IOException | RuntimeException failure) {
+            try {
+              copyRecord(backup, e.uri);
+            } catch (Exception restore) {
+              failure.addSuppressed(restore);
+            }
+            throw failure;
+          }
+        } finally {
+          backup.delete();
+        }
+        return e;
+      }
+      used.add(e.name);
+    }
+    String filename = base + ".txq";
+    for (int n = 2; used.contains(filename); n++) filename = base + " (" + n + ").txq";
+    ContentResolver resolver = a.getContentResolver();
+    Uri file =
+        DocumentsContract.createDocument(resolver, folder, "application/octet-stream", filename);
+    if (file == null) throw new IOException("不能在默认目录中新建棋谱");
+    try {
+      copyRecord(source, file);
+    } catch (IOException | RuntimeException e) {
+      try {
+        DocumentsContract.deleteDocument(resolver, file);
+      } catch (Exception cleanup) {
+        e.addSuppressed(cleanup);
+      }
+      throw e;
+    }
+    return new Entry(name(file), file, false);
+  }
+
+  private void write(Uri target, boolean inFolder) {
     if (staged == null || !staged.exists()) {
       a.notice("待保存的棋谱已失效，请再保存一次");
       return;
     }
     File f = staged;
     String documentId = stagedSession;
+    String base = stagedTitle.isEmpty() ? title() : stagedTitle;
     long revision = stagedRevision;
+    Game study = a.parentGame == null ? null : a.game;
+    Uri associated = study != null && savedStudy == study ? savedStudyFile : null;
+    if (a.parentGame == null && a.session.id.equals(documentId) && !a.session.uri.isEmpty())
+      associated = Uri.parse(a.session.uri);
+    Uri previous = associated;
     staged = null;
     a.job(
+        RecordCatalog.writer,
         "正在保存棋谱",
         () -> {
-          try (InputStream s = new FileInputStream(f);
-              OutputStream o = a.getContentResolver().openOutputStream(uri, "wt")) {
-            if (o == null) throw new IOException("不能写入所选文件");
-            Records.copy(s, o, Records.MAX_BYTES);
+          try {
+            if (inFolder) {
+              Entry entry = saveInFolder(target, a.records.primary(documentId, previous), base, f);
+              a.prefs.set("saveTree", target.toString());
+              if (!documentId.isEmpty()) a.records.remember(entry.uri, documentId, true);
+              else
+                a.records.remember(
+                    entry.uri, a.records.bind(entry.uri, UUID.randomUUID().toString()), false);
+              return entry;
+            }
+            copyRecord(f, target);
+            a.records.remember(target, a.records.bind(target, UUID.randomUUID().toString()), false);
+            return new Entry(name(target), target, false);
           } finally {
             f.delete();
           }
-          return name(uri);
         },
-        n -> {
-          if (a.parentGame == null && a.session.id.equals(documentId)) {
-            a.session.uri = uri.toString();
-            a.session.name = n;
+        saved -> {
+          if (inFolder && study != null && a.game == study) {
+            savedStudy = study;
+            savedStudyFile = saved.uri;
+          }
+          if (a.parentGame == null && a.session.id.equals(documentId) && inFolder) {
+            a.session.uri = saved.uri.toString();
+            a.session.name = saved.name;
             a.session.dirty = a.session.revision != revision;
             a.persistSoon();
           }
-          a.notice("棋谱已保存");
+          a.notice(inFolder ? "已存入 " + SAVE_FOLDER + "/" + saved.name : "已导出 " + saved.name);
+        });
+  }
+
+  void setAuto(String id, boolean enabled) {
+    boolean changed = a.records.auto(id) != enabled;
+    a.records.setAuto(id, enabled);
+    if (!changed || !id.equals(a.session.id)) return;
+    lastAutoGame = null;
+    if (enabled) {
+      if (authorizedSaveTree() == null && a.parentGame == null) save(false);
+      else autosave(a.parentGame == null ? a.game : a.parentGame, true);
+    }
+  }
+
+  void autosave(Game game) {
+    autosave(game, false);
+  }
+
+  private void autosave(Game game, boolean force) {
+    String id = a.session.id;
+    long revision = a.session.revision;
+    if (!force
+        && !a.session.dirty
+        && (!a.session.uri.isEmpty()
+            || game.manual.getHead().getList().isEmpty()
+                && Position.START.equals(game.manual.getFenCode()))) return;
+    if (game == lastAutoGame && id.equals(lastAutoId) && lastAutoRevision == revision) return;
+    String base = title(game, a.session.name);
+    Uri source = a.session.uri.isEmpty() ? null : Uri.parse(a.session.uri);
+    File tmp = null;
+    try {
+      tmp = File.createTempFile("autosave-", ".txq", a.getCacheDir());
+      Records.save(game.manual, "txq", tmp);
+    } catch (Exception e) {
+      if (tmp != null) tmp.delete();
+      a.notice("自动保存失败：" + e.getMessage());
+      return;
+    }
+    File snapshot = tmp;
+    lastAutoId = id;
+    lastAutoRevision = revision;
+    lastAutoGame = game;
+    RecordCatalog.writer.execute(
+        () -> {
+          try {
+            if (!a.records.auto(id)) return;
+            Uri tree = authorizedSaveTree();
+            if (tree != null) {
+              try {
+                Entry saved = saveInFolder(tree, a.records.primary(id, source), base, snapshot);
+                a.records.remember(saved.uri, id, true);
+                a.runOnUiThread(
+                    () -> {
+                      if (!a.closed
+                          && (game == a.game || game == a.parentGame)
+                          && id.equals(a.session.id)
+                          && a.session.revision == revision) {
+                        a.session.uri = saved.uri.toString();
+                        a.session.name = saved.name;
+                        a.session.dirty = false;
+                        a.persistSoon();
+                      }
+                    });
+                return;
+              } catch (Exception unavailable) {
+                /* Keep a local copy if the provider is unavailable. */
+              }
+            }
+            File local = new File(a.session.library, "自动保存-" + id + ".txq");
+            Records.replace(snapshot, local);
+            a.prefs.set("localRecordName:" + id, base + ".txq");
+            a.records.remember(Uri.fromFile(local), id, false);
+            if (tree != null) a.runOnUiThread(() -> a.notice("默认目录暂时无法写入，已存到应用内的「我的棋谱」"));
+          } catch (Exception e) {
+            a.runOnUiThread(
+                () -> {
+                  if (game == lastAutoGame && lastAutoRevision == revision) lastAutoGame = null;
+                  a.notice("自动保存失败：" + e.getMessage());
+                });
+          } finally {
+            snapshot.delete();
+          }
         });
   }
 
@@ -422,7 +713,7 @@ final class DocumentActions {
             if (grant != null) grant.release();
           }
         },
-        result -> a.enterEditor(result.board, a.game.pos().red, true, result.review));
+        result -> a.enterEditor(result.board, a.game.pos().red, result.review));
   }
 
   Bitmap bitmap(Uri uri) throws IOException {
@@ -551,6 +842,7 @@ final class DocumentActions {
     String name;
     Uri uri;
     boolean dir;
+    long modified;
 
     Entry(String name, Uri uri, boolean dir) {
       this.name = name;
@@ -559,34 +851,147 @@ final class DocumentActions {
     }
   }
 
-  private List<Entry> children(Uri tree, String id) {
+  private List<Entry> children(Uri tree, String id) throws IOException {
     String parent = id == null ? DocumentsContract.getTreeDocumentId(tree) : id;
     Uri child = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent);
     List<Entry> out = new ArrayList<>();
     String[] cols = {
       DocumentsContract.Document.COLUMN_DOCUMENT_ID,
       DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-      DocumentsContract.Document.COLUMN_MIME_TYPE
+      DocumentsContract.Document.COLUMN_MIME_TYPE,
+      DocumentsContract.Document.COLUMN_LAST_MODIFIED
     };
     try (Cursor c = a.getContentResolver().query(child, cols, null, null, null)) {
-      if (c != null)
-        while (c.moveToNext())
-          out.add(
-              new Entry(
-                  c.getString(1),
-                  DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)),
-                  DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))));
+      if (c == null) throw new IOException("无法读取所选文件夹");
+      while (c.moveToNext()) {
+        Entry entry =
+            new Entry(
+                c.getString(1),
+                DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)),
+                DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2)));
+        entry.modified = c.getLong(3);
+        out.add(entry);
+      }
     }
     out.sort((x, y) -> x.dir == y.dir ? x.name.compareToIgnoreCase(y.name) : x.dir ? -1 : 1);
     return out;
   }
 
+  private Entry savedEntry(Uri uri) {
+    if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+      File file = new File(uri.getPath());
+      if (!file.isFile()) return null;
+      Entry e = new Entry(file.getName(), uri, false);
+      e.modified = file.lastModified();
+      return e;
+    }
+    String[] fields = {
+      OpenableColumns.DISPLAY_NAME, DocumentsContract.Document.COLUMN_LAST_MODIFIED
+    };
+    try (Cursor q = a.getContentResolver().query(uri, fields, null, null, null)) {
+      if (q == null || !q.moveToFirst()) return null;
+      Entry e = new Entry(q.getString(0), uri, false);
+      e.modified = q.getLong(1);
+      return e;
+    } catch (RuntimeException unavailable) {
+      return null;
+    }
+  }
+
+  private List<Entry> allRecords() {
+    Map<String, Entry> rows = new LinkedHashMap<>();
+    List<String> formats = Arrays.asList(Records.FORMATS);
+    Uri tree = authorizedSaveTree();
+    if (tree != null) {
+      try {
+        Uri folder = recordFolder(tree);
+        for (Entry e : children(tree, DocumentsContract.getDocumentId(folder)))
+          if (!e.dir && formats.contains(Records.extension(e.name)))
+            rows.put(a.records.key(e.uri), e);
+      } catch (IOException | RuntimeException ignored) {
+        // Other locations and the local library are still available.
+      }
+    }
+    List<Uri> sources = a.records.saved();
+    File[] local = a.session.library.listFiles(File::isFile);
+    if (local != null) for (File f : local) sources.add(Uri.fromFile(f));
+    for (UriPermission grant : a.getContentResolver().getPersistedUriPermissions())
+      if (grant.isReadPermission() && !DocumentsContract.isTreeUri(grant.getUri()))
+        sources.add(grant.getUri());
+    for (Uri u : sources) {
+      String key = a.records.key(u);
+      if (rows.containsKey(key)) continue;
+      Entry e = savedEntry(u);
+      if (e != null && e.name != null && formats.contains(Records.extension(e.name)))
+        rows.put(key, e);
+    }
+    List<Entry> visible = new ArrayList<>();
+    for (Entry e : rows.values()) {
+      if ("file".equals(e.uri.getScheme())
+          && e.name.startsWith("自动保存-")
+          && e.name.endsWith(".txq")) {
+        String id = a.records.bind(e.uri, UUID.randomUUID().toString());
+        Uri primary = a.records.primary(id, null);
+        Entry saved = primary == null ? null : rows.get(a.records.key(primary));
+        if (saved != null && saved.modified >= e.modified) continue;
+        e.name = a.prefs.text("localRecordName:" + id, e.name);
+      }
+      visible.add(e);
+    }
+    visible.sort(
+        Comparator.comparingLong((Entry e) -> e.modified).reversed().thenComparing(e -> e.name));
+    return visible;
+  }
+
+  void myRecords() {
+    if (a.records.auto(a.session.id)) autosave(a.parentGame == null ? a.game : a.parentGame);
+    a.job(
+        RecordCatalog.writer,
+        "正在读取我的棋谱",
+        this::allRecords,
+        rows -> {
+          if (rows.isEmpty()) {
+            a.ui.message("我的棋谱", "还没有保存的棋谱。点棋盘下方的「存谱」即可加入。");
+            return;
+          }
+          String[] names = rows.stream().map(e -> e.name).toArray(String[]::new);
+          AlertDialog dialog =
+              new AlertDialog.Builder(a)
+                  .setTitle("我的棋谱")
+                  .setItems(names, (v, i) -> open(rows.get(i).uri))
+                  .setNegativeButton("关闭", null)
+                  .show();
+          dialog
+              .getListView()
+              .setOnItemLongClickListener(
+                  (parent, view, position, itemId) -> {
+                    Entry entry = rows.get(position);
+                    String id = a.records.bind(entry.uri, UUID.randomUUID().toString());
+                    boolean enabled = a.records.auto(id);
+                    dialog.dismiss();
+                    a.ui.choose(
+                        entry.name,
+                        new String[] {enabled ? "关闭此棋谱自动保存" : "开启此棋谱自动保存"},
+                        i -> setAuto(id, !enabled));
+                    return true;
+                  });
+        });
+  }
+
   void library() {
     a.ui.choose(
         "棋谱目录",
-        new String[] {"自动保存的棋谱", "浏览已选目录", "选择手机上的棋谱目录"},
+        new String[] {"默认存谱目录", "自动保存的棋谱", "浏览已选目录", "选择手机上的棋谱目录"},
         i -> {
           if (i == 0) {
+            Uri tree = authorizedSaveTree();
+            if (tree == null) pick(BROWSE_SAVE_DIRECTORY);
+            else
+              a.job(
+                  "正在打开棋谱目录",
+                  () -> recordFolder(tree),
+                  folder -> directory(tree, DocumentsContract.getDocumentId(folder)));
+          } else if (i == 1) {
             File[] list = a.session.library.listFiles(File::isFile);
             if (list == null || list.length == 0) {
               a.notice("尚无自动保存的棋谱，可在棋谱设置里启用");
@@ -596,7 +1001,7 @@ final class DocumentActions {
             List<Entry> rows = new ArrayList<>();
             for (File f : list) rows.add(new Entry(f.getName(), Uri.fromFile(f), false));
             showEntries("自动保存", rows, null, null);
-          } else if (i == 2 || a.prefs.text("directory", "").isEmpty()) pick(TREE);
+          } else if (i == 3 || a.prefs.text("directory", "").isEmpty()) pick(TREE);
           else directory(Uri.parse(a.prefs.text("directory", "")), null);
         });
   }
@@ -661,6 +1066,7 @@ final class DocumentActions {
                               updated =
                                   DocumentsContract.renameDocument(
                                       a.getContentResolver(), e.uri, next);
+                            a.records.moved(e.uri, updated);
                             if (e.uri.toString().equals(a.session.uri)) {
                               a.session.uri = updated == null ? "" : updated.toString();
                               a.session.name = next == null ? "" : next;

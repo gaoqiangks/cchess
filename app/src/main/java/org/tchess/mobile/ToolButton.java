@@ -3,7 +3,10 @@ package org.tchess.mobile;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
@@ -53,6 +56,8 @@ final class ToolButton extends TextView {
   private final float density;
   private final String description;
   private boolean active, marked;
+  private boolean headerStyle;
+  private int selectedFill;
 
   ToolButton(Context context, Icon icon, String label, String description, Runnable action) {
     super(context);
@@ -72,7 +77,40 @@ final class ToolButton extends TextView {
     setTooltipText(description);
     setFocusable(true);
     setOnClickListener(v -> action.run());
+    setTextColor(
+        new ColorStateList(
+            new int[][] {SELECTED_STATE_SET, EMPTY_STATE_SET}, new int[] {Ui.GREEN, Ui.INK}));
+    setBackground(new RippleDrawable(ColorStateList.valueOf(0x26628b82), null, null));
     mark(false);
+  }
+
+  void styleHeader(Ui ui) {
+    headerStyle = true;
+    selectedFill = icon == Icon.RED ? 0xff9b4034 : icon == Icon.BLACK ? 0xff34443f : 0xff24695d;
+    int pressFill = 0xfff0d493, pressInk = 0xff422b12, edge = 0xff805b26;
+    StateListDrawable states = new StateListDrawable();
+    states.addState(PRESSED_STATE_SET, tile(ui, pressFill, edge));
+    states.addState(
+        new int[] {android.R.attr.state_selected, android.R.attr.state_focused},
+        tile(ui, selectedFill, 0xffe8bb6a));
+    states.addState(
+        SELECTED_STATE_SET,
+        tile(ui, selectedFill, Ui.PAPER == 0xff19251f ? 0xff9fb6a8 : selectedFill));
+    states.addState(FOCUSED_STATE_SET, tile(ui, Ui.ACTIVE, Ui.GREEN));
+    states.addState(EMPTY_STATE_SET, tile(ui, Color.TRANSPARENT, Color.TRANSPARENT));
+    setBackground(new InsetDrawable(states, ui.d(2), ui.d(1), ui.d(2), ui.d(1)));
+    setTextColor(
+        new ColorStateList(
+            new int[][] {PRESSED_STATE_SET, SELECTED_STATE_SET, EMPTY_STATE_SET},
+            new int[] {pressInk, Color.WHITE, Ui.INK}));
+    setTextSize(11);
+    setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+  }
+
+  private GradientDrawable tile(Ui ui, int fill, int stroke) {
+    GradientDrawable shape = ui.shape(fill, 8);
+    if (stroke != Color.TRANSPARENT) shape.setStroke(ui.d(1), stroke);
+    return shape;
   }
 
   void mark(boolean value) {
@@ -80,8 +118,6 @@ final class ToolButton extends TextView {
     marked = true;
     active = value;
     setSelected(value);
-    setTextColor(value ? Ui.GREEN : Ui.INK);
-    setBackground(new RippleDrawable(ColorStateList.valueOf(0x26628b82), null, null));
     glyph.invalidateSelf();
     invalidate();
   }
@@ -110,7 +146,7 @@ final class ToolButton extends TextView {
           c.save();
           c.translate(b.left, b.top);
           c.scale(b.width() / 24f, b.height() / 24f);
-          pen.setColor(active ? Ui.GREEN : Ui.INK);
+          pen.setColor(getCurrentTextColor());
           pen.setStrokeWidth(1.85f);
           pen.setStrokeCap(Paint.Cap.ROUND);
           pen.setStrokeJoin(Paint.Join.ROUND);
@@ -166,12 +202,13 @@ final class ToolButton extends TextView {
       case BLACK:
         round(c, 2.5f, 4, 21.5f, 17, 1.5f);
         line(c, 12, 17, 12, 20, 7, 20, 17, 20);
-        pen.setColor(icon == Icon.RED ? 0xffad3b30 : Ui.INK);
+        boolean highlighted = headerStyle && (active || isPressed());
+        pen.setColor(highlighted ? getCurrentTextColor() : icon == Icon.RED ? 0xffad3b30 : Ui.INK);
         if (active) {
           pen.setStyle(Paint.Style.FILL);
           round(c, 5, 6.4f, 19, 14.5f, 1);
           pen.setStyle(Paint.Style.STROKE);
-          pen.setColor(0xfff6faf8);
+          pen.setColor(highlighted ? (isPressed() ? 0xfff0d493 : selectedFill) : 0xfff6faf8);
           line(c, 8, 10.5f, 10.7f, 13, 16, 8);
         } else line(c, 6, 13.5f, 18, 13.5f);
         break;

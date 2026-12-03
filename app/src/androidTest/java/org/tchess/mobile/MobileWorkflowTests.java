@@ -1,6 +1,10 @@
 package org.tchess.mobile;
 
 import android.content.*;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.drawable.AdaptiveIconDrawable;
 import android.net.Uri;
 import android.os.*;
 import android.test.InstrumentationTestCase;
@@ -9,6 +13,7 @@ import android.widget.TextView;
 import java.io.*;
 import java.util.UUID;
 import java.util.concurrent.*;
+import java.util.function.Predicate;
 
 /** The activity is started through its launch / share entry points on a disposable emulator. */
 public class MobileWorkflowTests extends InstrumentationTestCase {
@@ -38,14 +43,21 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
   }
 
   private View text(View v, String s) {
+    return find(
+        v,
+        item ->
+            s.contentEquals(
+                    item.getContentDescription() == null ? "" : item.getContentDescription())
+                || item instanceof TextView && s.contentEquals(((TextView) item).getText()));
+  }
+
+  private View find(View v, Predicate<View> matches) {
     if (!v.isShown()) return null;
-    if (s.contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription()))
-      return v;
-    if (v instanceof TextView && s.contentEquals(((TextView) v).getText())) return v;
+    if (matches.test(v)) return v;
     if (v instanceof ViewGroup) {
       ViewGroup vs = (ViewGroup) v;
       for (int i = 0; i < vs.getChildCount(); i++) {
-        View found = text(vs.getChildAt(i), s);
+        View found = find(vs.getChildAt(i), matches);
         if (found != null) return found;
       }
     }
@@ -231,7 +243,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     assertEquals(Position.START.split(" ")[0], ui(() -> a.board.position.fen().split(" ")[0]));
     ui(
         () -> {
-          a.session.dirty = false;
+          a.session.dirty = true;
           a.prefs.set("flip", false);
           a.board.flipped = false;
           return true;
@@ -263,5 +275,151 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     waitFor(() -> a.editing);
     assertEquals(exported, ui(() -> a.board.position.fen().split(" ")[0]));
     png.delete();
+  }
+
+  private int backgroundAtCentre(View button) {
+    Bitmap bitmap =
+        Bitmap.createBitmap(button.getWidth(), button.getHeight(), Bitmap.Config.ARGB_8888);
+    try {
+      button.getBackground().draw(new Canvas(bitmap));
+      return bitmap.getPixel(bitmap.getWidth() / 2, bitmap.getHeight() / 2);
+    } finally {
+      bitmap.recycle();
+    }
+  }
+
+  public void testTopButtonFeedbackAndLiveAnalysisSpace() throws Exception {
+    initial();
+    click("标准");
+    ui(
+        () -> {
+          View root = a.getWindow().getDecorView();
+          ToolButton button = (ToolButton) text(root, "开始或停止持续分析");
+          int idle = backgroundAtCentre(button);
+          long t = SystemClock.uptimeMillis();
+          MotionEvent down =
+              MotionEvent.obtain(
+                  t,
+                  t,
+                  MotionEvent.ACTION_DOWN,
+                  button.getWidth() / 2f,
+                  button.getHeight() / 2f,
+                  0);
+          MotionEvent cancel =
+              MotionEvent.obtain(t, t + 1, MotionEvent.ACTION_CANCEL, down.getX(), down.getY(), 0);
+          try {
+            button.dispatchTouchEvent(down);
+            assertTrue(button.isPressed());
+            assertTrue("touch down changes the whole button", idle != backgroundAtCentre(button));
+            button.dispatchTouchEvent(cancel);
+            assertFalse(button.isPressed());
+            assertEquals(idle, backgroundAtCentre(button));
+          } finally {
+            down.recycle();
+            cancel.recycle();
+          }
+          return true;
+        });
+    click("开始或停止持续分析");
+    Predicate<View> firstLine =
+        v -> v instanceof TextView && ((TextView) v).getText().toString().startsWith("线路 1 ");
+    waitFor(() -> find(a.getWindow().getDecorView(), firstLine) != null);
+    ui(
+        () -> {
+          View root = a.getWindow().getDecorView(),
+              tab = text(root, "分析面板"),
+              line = find(root, firstLine);
+          ToolButton button = (ToolButton) text(root, "开始或停止持续分析");
+          assertTrue(button.isSelected());
+          assertEquals(255, Color.alpha(backgroundAtCentre(button)));
+          assertEquals(Color.WHITE, button.getCurrentTextColor());
+          assertNull(text(root, "参数"));
+          assertNull(text(root, "停止分析"));
+          int[] t = new int[2], p = new int[2];
+          tab.getLocationOnScreen(t);
+          line.getLocationOnScreen(p);
+          assertTrue(
+              "variations begin directly below tabs", p[1] - t[1] - tab.getHeight() <= a.ui.d(8));
+          return true;
+        });
+    click("开始或停止持续分析");
+    assertFalse(ui(() -> a.analysis));
+  }
+
+  public void testAdaptiveLauncherArtwork() throws Exception {
+    Context ctx = getInstrumentation().getTargetContext();
+    android.graphics.drawable.Drawable icon =
+        ctx.getPackageManager().getApplicationIcon(ctx.getPackageName());
+    assertTrue(icon instanceof AdaptiveIconDrawable);
+    AdaptiveIconDrawable adaptive = (AdaptiveIconDrawable) icon;
+    assertNotNull(adaptive.getBackground());
+    assertNotNull(adaptive.getForeground());
+    if (Build.VERSION.SDK_INT >= 33) assertNotNull(adaptive.getMonochrome());
+  }
+
+  public void testNewGameAndIndependentAutosave() throws Exception {
+    initial();
+    String priorFolder = a.prefs.text("saveTree", "");
+    String[] id = new String[1];
+    File saved = null;
+    try {
+      ui(
+          () -> {
+            a.prefs.set("saveTree", "");
+            a.pickMode(MainActivity.Mode.BOTH_HUMAN);
+            id[0] = a.session.id;
+            a.records.setAuto(id[0], true);
+            return true;
+          });
+      tapSquare(7, 7);
+      tapSquare(4, 7);
+      File local = new File(a.session.library, "自动保存-" + id[0] + ".txq");
+      saved = local;
+      waitFor(local::isFile);
+      assertEquals("h2e2", Records.read(local, "txq").manual.getHead().getList().get(0).getMove());
+      assertNull(ui(() -> text(a.getWindow().getDecorView(), "立即出招")));
+      click("新建棋局");
+      waitFor(() -> !id[0].equals(a.session.id));
+      assertEquals(0, (int) ui(() -> a.game.ply()));
+      assertEquals(MainActivity.Mode.BOTH_HUMAN, ui(() -> a.mode));
+      ui(
+          () -> {
+            a.records.setAuto(a.session.id, false);
+            assertTrue(a.records.auto(id[0]));
+            a.files.open(Uri.fromFile(local));
+            return true;
+          });
+      waitFor(() -> id[0].equals(a.session.id));
+      assertTrue(ui(() -> a.records.auto(a.session.id)));
+      assertEquals("h2e2", ui(() -> a.game.manual.getHead().getList().get(0).getMove()));
+    } finally {
+      a.prefs.set("saveTree", priorFolder);
+      if (id[0] != null) a.records.setAuto(id[0], false);
+      RecordCatalog.writer.submit(() -> {}).get();
+      if (saved != null) saved.delete();
+    }
+  }
+
+  public void testSaveAsksForFolderAndHonoursCancel() throws Exception {
+    initial();
+    String priorFolder = a.prefs.text("saveTree", "");
+    String id = a.session.id;
+    a.prefs.set("saveTree", "");
+    android.app.Instrumentation.ActivityMonitor monitor =
+        getInstrumentation()
+            .addMonitor(
+                new IntentFilter(Intent.ACTION_OPEN_DOCUMENT_TREE),
+                new android.app.Instrumentation.ActivityResult(
+                    android.app.Activity.RESULT_CANCELED, null),
+                true);
+    try {
+      click("存谱");
+      waitFor(() -> monitor.getHits() == 1);
+      assertEquals(id, a.session.id);
+      assertTrue(a.session.uri.isEmpty());
+    } finally {
+      getInstrumentation().removeMonitor(monitor);
+      a.prefs.set("saveTree", priorFolder);
+    }
   }
 }

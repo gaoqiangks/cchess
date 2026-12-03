@@ -14,6 +14,8 @@ final class Menus {
   private final MainActivity a;
   private final Ui ui;
   private final Preferences p;
+  private AlertDialog engineDialog;
+  private LinearLayout engineRows;
 
   Menus(MainActivity a) {
     this.a = a;
@@ -36,44 +38,20 @@ final class Menus {
 
   void main() {
     Runnable[] actions = {
-      this::mode,
-      this::position,
-      this::records,
-      a::study,
-      this::engine,
-      this::books,
-      this::appearance,
-      this::help
+      a.files::myRecords, this::records, this::engine, this::books, this::appearance, this::help
     };
     ToolButton.Icon[] icons = {
-      ToolButton.Icon.RED,
-      ToolButton.Icon.EDIT,
+      ToolButton.Icon.SAVE,
       ToolButton.Icon.BOOK,
-      ToolButton.Icon.BRANCH,
       ToolButton.Icon.ENGINE,
       ToolButton.Icon.OPEN,
       ToolButton.Icon.SETTINGS,
       ToolButton.Icon.HELP
     };
     ui.drawer(
-        new String[] {"对弈方式", "局面与图片", "棋谱管理", "推演棋盘", "引擎管理", "开局库", "外观与布局", "使用说明与版本"},
+        new String[] {"我的棋谱", "棋谱管理", "引擎管理", "开局库", "外观与布局", "使用说明与版本"},
         icons,
         i -> actions[i].run());
-  }
-
-  void newGame() {
-    ui.choose(
-        "新建棋局",
-        new String[] {"我执红，电脑执黑", "我执黑，电脑执红", "同机双人", "机机对弈"},
-        i -> {
-          MainActivity.Mode[] modes = {
-            MainActivity.Mode.HUMAN_RED,
-            MainActivity.Mode.HUMAN_BLACK,
-            MainActivity.Mode.BOTH_HUMAN,
-            MainActivity.Mode.BOTH_ENGINE
-          };
-          a.newGame(modes[i]);
-        });
   }
 
   void mode() {
@@ -121,7 +99,7 @@ final class Menus {
           "从此局面推演"
         },
         () -> a.replace(new Game(Position.START), "", ""),
-        () -> a.enterEditor(Position.copy(a.game.pos().cells), a.game.pos().red, false),
+        () -> a.enterEditor(a.game.pos().cells, a.game.pos().red),
         () -> a.files.pick(DocumentActions.IMAGE),
         a.files::pasteImage,
         a.files::copyImage,
@@ -145,7 +123,7 @@ final class Menus {
     f.show(
         () -> {
           Position pos = Position.parse(fen.getText().toString());
-          a.enterEditor(pos.cells, pos.red, false);
+          a.enterEditor(pos.cells, pos.red);
         });
   }
 
@@ -158,6 +136,7 @@ final class Menus {
           "保存",
           "另存为",
           "棋谱目录",
+          "更改默认存谱目录",
           "复制当前线路文本",
           "粘贴文本棋谱",
           "比赛信息",
@@ -173,6 +152,7 @@ final class Menus {
         () -> a.files.save(false),
         () -> a.files.save(true),
         a.files::library,
+        () -> a.files.pick(DocumentActions.CHANGE_DIRECTORY),
         () -> {
           try {
             a.copyText("棋谱", a.files.text());
@@ -309,9 +289,12 @@ final class Menus {
 
   private void recordSettings() {
     Ui.Form f = ui.new Form("棋谱设置");
-    String[] formats = {"关闭", "txq", "pgn", "xqf", "cbr"};
-    Spinner auto =
-        f.select("自动保存格式（棋谱库中可打开）", formats, Arrays.asList(formats).indexOf(p.text("auto", "")));
+    CheckBox currentAuto = f.check("自动保存当前棋谱", a.records.auto(a.session.id));
+    CheckBox newAuto = f.check("新棋谱默认自动保存", a.records.defaultAuto());
+    String[] formats = {"关闭", "pgn", "xqf", "cbr"};
+    Spinner extra =
+        f.select(
+            "额外自动备份格式", formats, Math.max(0, Arrays.asList(formats).indexOf(p.text("auto", ""))));
     EditText play = f.number("播放步时（毫秒）", p.number("playMs", 850)),
         score = f.number("打分步时（毫秒）", p.number("scoreMs", 500));
     EditText size = f.number("注解字号", p.number("noteSize", 15));
@@ -325,56 +308,102 @@ final class Menus {
           p.set("scoreMs", time);
           p.set("noteSize", font);
           p.set("showBranches", branches.isChecked());
+          p.set("autoNew", newAuto.isChecked());
           p.set(
               "auto",
-              auto.getSelectedItemPosition() == 0 ? "" : formats[auto.getSelectedItemPosition()]);
+              extra.getSelectedItemPosition() == 0 ? "" : formats[extra.getSelectedItemPosition()]);
+          a.files.setAuto(a.session.id, currentAuto.isChecked());
           a.persistSoon();
           a.makeLayout();
         });
   }
 
   void engine() {
-    list(
-        "引擎管理 · " + p.engine().name,
-        new String[] {
-          "切换引擎",
-          "从文件添加安卓引擎",
-          "添加已安装的象棋引擎",
-          "搜索与时间设置",
-          "协议和自定义选项",
-          "查看引擎报告的选项",
-          "导入引擎权重文件",
-          "移除当前引擎配置"
-        },
-        this::selectEngine,
-        () -> a.files.pick(DocumentActions.BINARY),
-        this::addEngine,
-        this::engineSettings,
-        this::customOptions,
-        () -> a.probe(() -> ui.message("引擎选项", String.join("\n\n", a.engineOptions))),
-        () -> a.files.pick(DocumentActions.WEIGHT),
-        this::removeEngine);
+    if (engineDialog != null && engineDialog.isShowing()) {
+      refreshEngineList();
+      return;
+    }
+    LinearLayout contents = ui.col();
+    contents.setPadding(ui.d(14), ui.d(8), ui.d(14), ui.d(4));
+    ScrollView scroll = new ScrollView(a);
+    engineRows = ui.col();
+    scroll.addView(engineRows);
+    contents.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1));
+    TextView add = ui.button("添加引擎", true, this::addEngine);
+    LinearLayout.LayoutParams footer = new LinearLayout.LayoutParams(-1, ui.d(48));
+    footer.topMargin = ui.d(12);
+    contents.addView(add, footer);
+    engineDialog =
+        new AlertDialog.Builder(a)
+            .setTitle("引擎管理")
+            .setView(contents)
+            .setNegativeButton("关闭", null)
+            .create();
+    engineDialog.setOnDismissListener(
+        d -> {
+          engineRows = null;
+          engineDialog = null;
+        });
+    refreshEngineList();
+    engineDialog.show();
   }
 
-  private void selectEngine() {
-    List<String> ids = new ArrayList<>();
-    ids.add("builtin");
-    ids.addAll(p.list("engineIds"));
-    String[] names =
-        ids.stream()
-            .map(id -> p.text("name:" + id, id.equals("builtin") ? "皮卡鱼" : "引擎"))
-            .toArray(String[]::new);
-    ui.choose(
-        "切换引擎",
-        names,
-        i -> {
-          p.set("engineId", ids.get(i));
-          a.engineOptions.clear();
-          a.refreshSearch();
-        });
+  void refreshEngineList() {
+    if (engineRows == null) return;
+    engineRows.removeAllViews();
+    List<String> ids = p.engines();
+    if (ids.isEmpty()) engineRows.addView(ui.label("当前还没有引擎", 15, Ui.MUTED), -1, ui.d(52));
+    for (String id : ids) {
+      String name = p.engine(id).name;
+      boolean active = id.equals(p.text("engineId", "builtin"));
+      LinearLayout row = ui.row();
+      engineRows.addView(row, -1, ui.d(58));
+      TextView select =
+          ui.button(
+              active ? name + "  ✓" : name,
+              active,
+              () -> {
+                if (id.equals(p.text("engineId", "builtin"))) return;
+                p.set("engineId", id);
+                a.engineOptions.clear();
+                a.refreshSearch();
+                refreshEngineList();
+              });
+      select.setSelected(active);
+      select.setContentDescription(name + (active ? "，当前引擎" : "，点按启用"));
+      row.addView(select, new LinearLayout.LayoutParams(0, ui.d(48), 1));
+      TextView config = ui.button("配置", false, () -> configureEngine(id));
+      TextView remove = ui.button("删除", false, () -> removeEngine(id));
+      config.setContentDescription("配置" + name);
+      remove.setContentDescription("删除" + name);
+      remove.setTextColor(Ui.ACCENT);
+      for (TextView control : new TextView[] {config, remove}) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ui.d(52), ui.d(48));
+        lp.leftMargin = ui.d(5);
+        row.addView(control, lp);
+      }
+    }
   }
 
   private void addEngine() {
+    List<String> choices = new ArrayList<>(Arrays.asList("从文件添加安卓引擎", "添加已安装的象棋引擎"));
+    if (p.flag("builtinRemoved", false)) choices.add("恢复内置皮卡鱼");
+    ui.choose(
+        "添加引擎",
+        choices.toArray(new String[0]),
+        i -> {
+          if (i == 0) a.files.pick(DocumentActions.BINARY);
+          else if (i == 1) addInstalledEngine();
+          else {
+            p.set("builtinRemoved", false);
+            if (p.text("engineId", "").isEmpty()) p.set("engineId", "builtin");
+            refreshEngineList();
+            a.refreshSearch();
+          }
+        });
+  }
+
+  private void addInstalledEngine() {
     List<InstalledEngines.Entry> engines = InstalledEngines.list(a);
     if (engines.isEmpty()) {
       ui.message("添加安卓象棋引擎", "尚未找到已安装的 Open Exchange 象棋引擎。如果下载了独立的安卓引擎文件，可以返回选择「从文件添加安卓引擎」。");
@@ -410,68 +439,63 @@ final class Menus {
           p.set("path:" + id, e.path);
           p.set("protocol:" + id, protocol.getSelectedItemPosition() == 0 ? "uci" : "ucci");
           p.set("engineId", id);
+          refreshEngineList();
           a.probe(() -> a.notice("已连接 " + label));
         });
   }
 
-  private void removeEngine() {
-    String id = p.text("engineId", "builtin");
-    if (id.equals("builtin")) {
-      a.notice("当前为内置皮卡鱼");
-      return;
-    }
+  private void removeEngine(String id) {
     ui.confirm(
-        "移除引擎配置",
-        "从引擎列表移除 " + p.engine().name + "？",
+        "删除引擎",
+        "确定从列表中删除「" + p.engine(id).name + "」及其配置？",
         () -> {
-          List<String> ids = p.list("engineIds");
-          ids.remove(id);
-          p.saveList("engineIds", ids);
-          p.set("engineId", "builtin");
-          a.refreshSearch();
+          if (id.equals("builtin")) p.set("builtinRemoved", true);
+          else {
+            List<String> ids = p.list("engineIds");
+            ids.remove(id);
+            p.saveList("engineIds", ids);
+          }
+          SharedPreferences.Editor edit = p.data.edit();
+          for (String key : p.data.getAll().keySet())
+            if (key.startsWith("engine:" + id + ":")
+                || Arrays.asList("name:" + id, "path:" + id, "protocol:" + id, "options:" + id)
+                    .contains(key)) edit.remove(key);
+          edit.apply();
+          if (id.equals(p.text("engineId", "builtin"))) {
+            List<String> left = p.engines();
+            p.set("engineId", left.isEmpty() ? "" : left.get(0));
+            a.engineOptions.clear();
+            if (left.isEmpty()) a.pickMode(MainActivity.Mode.BOTH_HUMAN);
+            else a.refreshSearch();
+          }
+          refreshEngineList();
         });
   }
 
-  private void customOptions() {
-    {
-      String id = p.text("engineId", "builtin");
-      Ui.Form f = ui.new Form("引擎配置");
-      EditText name = f.field("显示名称", p.engine().name, false);
-      Spinner protocol =
-          f.select("协议", new String[] {"UCI", "UCCI"}, p.engine().protocol.equals("uci") ? 0 : 1);
-      protocol.setEnabled(!id.equals("builtin"));
-      EditText values = f.field("每行一项，格式为名称=值", p.text("options:" + id, ""), true);
-      f.caption(String.join("\n", a.engineOptions));
-      f.show(
-          () -> {
-            String opts = values.getText().toString();
-            for (String line : opts.split("\n"))
-              if (!line.trim().isEmpty() && line.indexOf('=') <= 0)
-                throw new IllegalArgumentException("选项应为 名称=值");
-            p.set("name:" + id, name.getText().toString().trim());
-            p.set("protocol:" + id, protocol.getSelectedItemPosition() == 0 ? "uci" : "ucci");
-            p.set("options:" + id, opts);
-            a.refreshSearch();
-          });
-    }
-  }
-
-  void engineSettings() {
-    Ui.Form f = ui.new Form("搜索与时间");
+  private void configureEngine(String id) {
+    Engine.Config config = p.engine(id);
+    String prefix = "engine:" + id + ":";
+    Ui.Form f = ui.new Form("配置 · " + config.name);
+    EditText name = f.field("显示名称", config.name, false);
+    Spinner protocol =
+        f.select("通信协议", new String[] {"UCI", "UCCI"}, config.protocol.equals("uci") ? 0 : 1);
+    protocol.setEnabled(!id.equals("builtin"));
     String[] commands = {"movetime", "depth", "nodes"};
     Spinner mode =
         f.select(
             "搜索限制",
             new String[] {"固定时间", "固定深度", "固定节点数"},
-            Arrays.asList(commands).indexOf(p.text("mode", "movetime")));
-    EditText ms = f.number("每着计算时间（毫秒）", p.number("value:movetime", 1000)),
-        depth = f.number("深度", p.number("value:depth", 12));
-    EditText nodes = f.number("节点数", p.number("value:nodes", 50000)),
-        threads = f.number("CPU 线程", p.number("threads", 2));
-    EditText hash = f.number("哈希表（MB）", p.number("hash", 32)),
-        pv = f.number("同时显示的变化线路", p.number("multi", 1));
-    EditText min = f.number("引擎出招延迟下限（毫秒）", p.number("engineDelayMin", 0)),
-        max = f.number("延迟上限（毫秒）", p.number("engineDelayMax", 0));
+            Arrays.asList(commands).indexOf(p.text(prefix + "mode", p.text("mode", "movetime"))));
+    EditText ms = f.number("每着计算时间（毫秒）", p.engineNumber(id, "value:movetime", 1000)),
+        depth = f.number("深度", p.engineNumber(id, "value:depth", 12));
+    EditText nodes = f.number("节点数", p.engineNumber(id, "value:nodes", 50000)),
+        threads = f.number("CPU 线程", config.threads);
+    EditText hash = f.number("哈希表（MB）", config.hash), pv = f.number("同时显示的变化线路", config.multi);
+    EditText min = f.number("引擎出招延迟下限（毫秒）", p.engineNumber(id, "engineDelayMin", 0)),
+        max = f.number("延迟上限（毫秒）", p.engineNumber(id, "engineDelayMax", 0));
+    EditText values = f.field("自定义选项（每行 名称=值）", config.options, true);
+    f.content.addView(ui.button("查看引擎报告的选项", false, () -> reportOptions(id)));
+    f.content.addView(ui.button("导入引擎权重文件", false, () -> a.files.pickWeight(id, values)));
     f.show(
         () -> {
           int msValue = f.value(ms, 10, 3600000),
@@ -481,16 +505,47 @@ final class Menus {
               h = f.value(hash, 1, 1024),
               v = f.value(pv, 1, 30);
           int low = f.value(min, 0, 120000), high = f.value(max, low, 120000);
-          p.set("mode", commands[mode.getSelectedItemPosition()]);
-          p.set("value:movetime", msValue);
-          p.set("value:depth", depthValue);
-          p.set("value:nodes", nodeValue);
-          p.set("threads", t);
-          p.set("hash", h);
-          p.set("multi", v);
-          p.set("engineDelayMin", low);
-          p.set("engineDelayMax", high);
-          a.refreshSearch();
+          String label = name.getText().toString().trim(), options = values.getText().toString();
+          if (label.isEmpty()) throw new IllegalArgumentException("请输入引擎名称");
+          for (String line : options.split("\n"))
+            if (!line.trim().isEmpty() && line.indexOf('=') <= 0)
+              throw new IllegalArgumentException("选项应为 名称=值");
+          p.set("name:" + id, label);
+          p.set("protocol:" + id, protocol.getSelectedItemPosition() == 0 ? "uci" : "ucci");
+          p.set("options:" + id, options);
+          p.set(prefix + "mode", commands[mode.getSelectedItemPosition()]);
+          p.set(prefix + "value:movetime", msValue);
+          p.set(prefix + "value:depth", depthValue);
+          p.set(prefix + "value:nodes", nodeValue);
+          p.set(prefix + "threads", t);
+          p.set(prefix + "hash", h);
+          p.set(prefix + "multi", v);
+          p.set(prefix + "engineDelayMin", low);
+          p.set(prefix + "engineDelayMax", high);
+          if (id.equals(p.text("engineId", "builtin"))) a.refreshSearch();
+          refreshEngineList();
+        });
+  }
+
+  private void reportOptions(String id) {
+    Engine probe = new Engine(a);
+    probe.submit(
+        p.engine(id),
+        Position.START,
+        "",
+        null,
+        "",
+        new Engine.Listener() {
+          public void options(List<String> options) {
+            probe.close();
+            if (!a.closed)
+              ui.message("引擎选项", options.isEmpty() ? "此引擎未报告额外选项" : String.join("\n\n", options));
+          }
+
+          public void error(String error) {
+            probe.close();
+            if (!a.closed) a.notice(error);
+          }
         });
   }
 
@@ -692,7 +747,7 @@ final class Menus {
 
   private void help() {
     list(
-        "TCHESS 安卓移植版 0.2.0",
+        "TCHESS 安卓移植版 0.2.1",
         new String[] {"手机操作说明", "桌面版使用手册", "原项目及版本更新", "开源许可与权重说明"},
         () ->
             ui.message(
