@@ -1,0 +1,110 @@
+package org.tchess.mobile;
+
+import android.app.UiAutomation;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.test.InstrumentationTestCase;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.json.JSONObject;
+
+/**
+ * Runs numbered, local image fixtures through the same decoder and detector used by the gallery.
+ */
+public class GalleryCorpusTest extends InstrumentationTestCase {
+  private static final String FIXTURES = "/data/local/tmp/tchess-corpus-2026";
+  private final Object reportLock = new Object();
+
+  private InputStream readShell(UiAutomation automation, String command) {
+    return new ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command));
+  }
+
+  public void testCorpus() throws Exception {
+    runCorpus(FIXTURES);
+  }
+
+  public void testValidationCorpus() throws Exception {
+    runCorpus("/data/local/tmp/tchess-validation");
+  }
+
+  private void runCorpus(String folder) throws Exception {
+    UiAutomation automation = getInstrumentation().getUiAutomation();
+    List<String> images = new ArrayList<>();
+    try (BufferedReader in =
+        new BufferedReader(
+            new InputStreamReader(readShell(automation, "ls -1 " + folder), "UTF-8"))) {
+      String name;
+      while ((name = in.readLine()) != null) {
+        if (name.matches("[0-9]+\\.(?i:jpg|jpeg|png|webp|heic|bmp)")) images.add(name);
+      }
+    }
+    if (images.isEmpty()) return;
+    Collections.sort(images);
+    Context ctx = getInstrumentation().getTargetContext();
+    MainActivity a =
+        (MainActivity)
+            getInstrumentation()
+                .startActivitySync(
+                    new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    int workers = Math.min(4, Runtime.getRuntime().availableProcessors());
+    Bundle config = new Bundle();
+    config.putString("pool", workers + " workers x 2 inference threads");
+    getInstrumentation().sendStatus(3, config);
+    ExecutorService pool = Executors.newFixedThreadPool(workers);
+    AtomicInteger next = new AtomicInteger();
+    try {
+      List<Future<?>> jobs = new ArrayList<>();
+      for (int w = 0; w < workers; w++)
+        jobs.add(
+            pool.submit(
+                () -> {
+                  File copy = File.createTempFile("corpus-", ".image", ctx.getCacheDir());
+                  try (Detector detector = new Detector(ctx, 2)) {
+                    int i;
+                    while ((i = next.getAndIncrement()) < images.size()) {
+                      String name = images.get(i);
+                      JSONObject r =
+                          new JSONObject()
+                              .put("id", Integer.parseInt(name.substring(0, name.indexOf('.'))));
+                      Bitmap bitmap = null;
+                      try {
+                        try (InputStream in = readShell(automation, "cat " + folder + "/" + name);
+                            OutputStream out =
+                                new BufferedOutputStream(new FileOutputStream(copy))) {
+                          byte[] buf = new byte[65536];
+                          int n;
+                          while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                        }
+                        bitmap = a.files.bitmap(Uri.fromFile(copy));
+                        Detector.Recognition read = detector.read(bitmap);
+                        r.put("fen", new Position(read.board, true).fen().split(" ")[0]);
+                        r.put("review", read.review.toString());
+                      } catch (Exception e) {
+                        r.put("error", e.getMessage() == null ? e.toString() : e.getMessage());
+                      } finally {
+                        if (bitmap != null) bitmap.recycle();
+                      }
+                      Bundle event = new Bundle();
+                      event.putString("corpusRow", r.toString());
+                      synchronized (reportLock) {
+                        getInstrumentation().sendStatus(2, event);
+                      }
+                    }
+                  } finally {
+                    copy.delete();
+                  }
+                  return null;
+                }));
+      for (Future<?> job : jobs) job.get();
+    } finally {
+      pool.shutdownNow();
+      getInstrumentation().runOnMainSync(a::finish);
+    }
+  }
+}

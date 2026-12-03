@@ -66,16 +66,65 @@ final class DocumentActions {
   }
 
   void pick(int kind) {
+    if (kind == IMAGE) {
+      openAlbum();
+      return;
+    }
     boolean tree = kind == SKIN || kind == TREE;
     Intent i = new Intent(tree ? Intent.ACTION_OPEN_DOCUMENT_TREE : Intent.ACTION_OPEN_DOCUMENT);
     if (!tree) {
       i.addCategory(Intent.CATEGORY_OPENABLE);
-      i.setType(kind == IMAGE ? "image/*" : "*/*");
+      i.setType("*/*");
     }
     i.addFlags(
         Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
     if (kind == OPEN || kind == TREE) i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
     a.startActivityForResult(i, kind);
+  }
+
+  private void openAlbum() {
+    if (launchAlbum(new Intent("android.provider.action.PICK_IMAGES").setType("image/*"))) return;
+    Intent gallery =
+        new Intent(Intent.ACTION_PICK)
+            .setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
+    if (launchAlbum(gallery) || launchAlbum(new Intent(Intent.ACTION_PICK).setType("image/*")))
+      return;
+    a.ui.message("选择棋盘照片", "这台设备没有可用的照片选择器。请在手机相册中选中棋盘照片，点分享并选择「TCHESS 象棋」。");
+  }
+
+  private boolean launchAlbum(Intent request) {
+    android.content.pm.PackageManager managers = a.getPackageManager();
+    List<Intent> matches = new ArrayList<>();
+    android.content.pm.ResolveInfo preferred =
+        managers.resolveActivity(request, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+    for (android.content.pm.ResolveInfo info :
+        managers.queryIntentActivities(
+            request, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)) {
+      String pkg = info.activityInfo.packageName;
+      if (pkg.endsWith(".documentsui")) continue;
+      Intent candidate = new Intent(request).setClassName(pkg, info.activityInfo.name);
+      if (preferred != null
+          && preferred.activityInfo != null
+          && pkg.equals(preferred.activityInfo.packageName)
+          && info.activityInfo.name.equals(preferred.activityInfo.name)) {
+        matches.clear();
+        matches.add(candidate);
+        break;
+      }
+      matches.add(candidate);
+    }
+    if (matches.isEmpty()) return false;
+    Intent selected = matches.remove(0);
+    if (!matches.isEmpty())
+      selected =
+          Intent.createChooser(selected, "选择相册")
+              .putExtra(Intent.EXTRA_INITIAL_INTENTS, matches.toArray(new Intent[0]));
+    try {
+      a.startActivityForResult(selected, IMAGE);
+      return true;
+    } catch (ActivityNotFoundException | SecurityException e) {
+      return false;
+    }
   }
 
   private void create(int kind, String name, String mime) {
@@ -90,6 +139,10 @@ final class DocumentActions {
   void result(int kind, Intent intent) {
     Uri uri = intent == null ? null : intent.getData();
     if (uri == null) return;
+    if (kind == IMAGE) {
+      image(uri);
+      return;
+    }
     int flags =
         intent.getFlags()
             & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
@@ -109,9 +162,6 @@ final class DocumentActions {
     switch (kind) {
       case OPEN:
         open(uri);
-        break;
-      case IMAGE:
-        image(uri);
         break;
       case WRITE:
         write(uri);
@@ -364,7 +414,7 @@ final class DocumentActions {
             if (detector == null) detector = new Detector(a);
             Bitmap bitmap = bitmap(uri);
             try {
-              return detector.recognize(bitmap);
+              return detector.read(bitmap);
             } finally {
               bitmap.recycle();
             }
@@ -372,10 +422,10 @@ final class DocumentActions {
             if (grant != null) grant.release();
           }
         },
-        b -> a.enterEditor(b, a.game.pos().red, true));
+        result -> a.enterEditor(result.board, a.game.pos().red, true, result.review));
   }
 
-  private Bitmap bitmap(Uri uri) throws IOException {
+  Bitmap bitmap(Uri uri) throws IOException {
     if (Build.VERSION.SDK_INT >= 28)
       return ImageDecoder.decodeBitmap(
           ImageDecoder.createSource(a.getContentResolver(), uri),

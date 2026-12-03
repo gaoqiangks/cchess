@@ -170,6 +170,62 @@ public class PortTests extends InstrumentationTestCase {
     }
   }
 
+  public void testScreenshotWithArrowsAndSocialButtons() throws Exception {
+    try (InputStream s = getInstrumentation().getContext().getAssets().open("tchess-v2-start.png");
+        Detector detector = new Detector(target())) {
+      Bitmap original = BitmapFactory.decodeStream(s);
+      Bitmap screen = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888);
+      try {
+        android.graphics.Canvas c = new android.graphics.Canvas(screen);
+        android.graphics.Paint p =
+            new android.graphics.Paint(
+                android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
+        c.drawColor(0xff242327);
+        c.drawBitmap(
+            original,
+            new android.graphics.Rect(0, 90, 597, 745),
+            new android.graphics.Rect(90, 400, 985, 1390),
+            p);
+        p.setColor(0xff25b65f);
+        p.setStrokeWidth(8);
+        c.drawLine(250, 655, 250, 922, p);
+        android.graphics.Path tip = new android.graphics.Path();
+        tip.moveTo(250, 936);
+        tip.lineTo(236, 907);
+        tip.lineTo(264, 907);
+        tip.close();
+        c.drawPath(tip, p);
+        p.setColor(0xff3d70e8);
+        p.setStrokeWidth(7);
+        c.drawLine(348, 746, 534, 938, p);
+        p.setColor(0xffe73653);
+        p.setTextSize(54);
+        c.drawText("♥", 990, 845, p);
+        c.drawText("♥", 410, 955, p);
+        p.setColor(0xfff4f4f4);
+        c.drawRoundRect(978, 1020, 1059, 1070, 14, 14, p);
+        p.setColor(0xff353239);
+        p.setTextSize(29);
+        c.drawText("•••", 991, 1051, p);
+        p.setColor(0xfff4f4f4);
+        p.setTextSize(32);
+        c.drawText("128", 985, 1111, p);
+        assertEquals(Position.START, new Position(detector.recognize(screen), true).fen());
+        Bitmap cleaned = OverlayFilter.withoutArrows(screen, 96);
+        assertNotNull("long green arrow was detected", cleaned);
+        try {
+          assertTrue("stroke suppressed", cleaned.getPixel(250, 850) != screen.getPixel(250, 850));
+          assertEquals("original screenshot kept", 0xff25b65f, screen.getPixel(250, 850));
+        } finally {
+          cleaned.recycle();
+        }
+      } finally {
+        screen.recycle();
+        original.recycle();
+      }
+    }
+  }
+
   public void testEngineAndStaleSearch() throws Exception {
     Engine engine = new Engine(target());
     Engine.Config cfg = new Engine.Config("皮卡鱼", "", "uci", "", 1, 16, 2);

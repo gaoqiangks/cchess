@@ -35,17 +35,45 @@ final class Menus {
   }
 
   void main() {
-    list(
-        "TCHESS",
-        new String[] {"对弈方式", "局面与图片", "棋谱", "推演棋盘", "引擎管理", "开局库", "外观与布局", "使用说明与版本"},
-        this::mode,
-        this::position,
-        this::records,
-        a::study,
-        this::engine,
-        this::books,
-        this::appearance,
-        this::help);
+    Runnable[] actions = {
+      this::mode,
+      this::position,
+      this::records,
+      a::study,
+      this::engine,
+      this::books,
+      this::appearance,
+      this::help
+    };
+    ToolButton.Icon[] icons = {
+      ToolButton.Icon.RED,
+      ToolButton.Icon.EDIT,
+      ToolButton.Icon.BOOK,
+      ToolButton.Icon.BRANCH,
+      ToolButton.Icon.ENGINE,
+      ToolButton.Icon.OPEN,
+      ToolButton.Icon.SETTINGS,
+      ToolButton.Icon.HELP
+    };
+    ui.drawer(
+        new String[] {"对弈方式", "局面与图片", "棋谱管理", "推演棋盘", "引擎管理", "开局库", "外观与布局", "使用说明与版本"},
+        icons,
+        i -> actions[i].run());
+  }
+
+  void newGame() {
+    ui.choose(
+        "新建棋局",
+        new String[] {"我执红，电脑执黑", "我执黑，电脑执红", "同机双人", "机机对弈"},
+        i -> {
+          MainActivity.Mode[] modes = {
+            MainActivity.Mode.HUMAN_RED,
+            MainActivity.Mode.HUMAN_BLACK,
+            MainActivity.Mode.BOTH_HUMAN,
+            MainActivity.Mode.BOTH_ENGINE
+          };
+          a.newGame(modes[i]);
+        });
   }
 
   void mode() {
@@ -569,13 +597,13 @@ final class Menus {
   }
 
   private void display() {
-    ArrayList<String> skins = new ArrayList<>(Arrays.asList("素木", "原版默认", "红黑"));
+    ArrayList<String> skins = new ArrayList<>(Arrays.asList("榉木", "素木", "原版默认", "红黑"));
     File dir = new File(a.getFilesDir(), "skins");
     String[] custom = dir.list();
     if (custom != null) skins.addAll(Arrays.asList(custom));
     Ui.Form f = ui.new Form("棋盘与主题");
     Spinner skin =
-        f.select("棋盘皮肤", skins.toArray(new String[0]), skins.indexOf(p.text("skin", "素木")));
+        f.select("棋盘皮肤", skins.toArray(new String[0]), skins.indexOf(p.text("skin", "榉木")));
     Spinner theme = f.select("主题", new String[] {"暖黄", "淡绿", "浅色", "深色"}, p.number("theme", 0));
     f.content.addView(ui.button("恢复默认主题", false, () -> theme.setSelection(0)));
     Spinner size =
@@ -664,12 +692,12 @@ final class Menus {
 
   private void help() {
     list(
-        "TCHESS 安卓移植版 0.1.0",
+        "TCHESS 安卓移植版 0.2.0",
         new String[] {"手机操作说明", "桌面版使用手册", "原项目及版本更新", "开源许可与权重说明"},
         () ->
             ui.message(
                 "手机操作",
-                "点选棋子和落点即可走棋，也可拖动。点「人执红」切换执子方。长按棋盘打开局面菜单。\n\n"
+                "点选棋子和落点即可走棋，也可拖动。顶部「红方」「黑方」独立切换引擎执子，亮起表示该方由电脑走。长按其中一个可选择对弈方式。底部「更多」可悔棋、播放或打开棋谱。\n\n"
                     + "「识图」可从相册选图；核对棋子、设置先手后点「完成」。回到旧棋步再走另一着会保存为变招。推演棋盘可单独使用，返回时可选择将推演线路写入主谱。\n\n"
                     + "本地对弈与图片识别可在飞行模式使用。云库在启用后向所选服务发送局面。"),
         () -> link("https://github.com/sojourners/public-Xiangqi/blob/V2.0/MANUAL.md"),

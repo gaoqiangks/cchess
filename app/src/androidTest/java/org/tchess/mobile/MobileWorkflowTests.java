@@ -38,6 +38,9 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
   }
 
   private View text(View v, String s) {
+    if (!v.isShown()) return null;
+    if (s.contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription()))
+      return v;
     if (v instanceof TextView && s.contentEquals(((TextView) v).getText())) return v;
     if (v instanceof ViewGroup) {
       ViewGroup vs = (ViewGroup) v;
@@ -66,7 +69,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
               int[] origin = new int[2];
               a.board.getLocationOnScreen(origin);
               int w = a.board.getWidth(), h = a.board.getHeight();
-              float step = Math.min(w / 9.34f, h / 10.34f);
+              float step = Math.min(w / 9.10f, h / 10.26f);
               return new float[] {
                 origin[0] + w / 2f + (x - 4) * step, origin[1] + h / 2f + (y - 4.5f) * step
               };
@@ -128,10 +131,12 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
           a.exitStudy();
           return true;
         });
+    click("更多");
     click("悔棋");
     assertEquals(0, (int) ui(() -> a.game.ply()));
     click("播放");
     waitFor(() -> a.game.ply() == 2 && !a.playing);
+    click("导航面板");
     click("打分");
     waitFor(() -> !a.scoring && a.game.manual.getHead().getScore() != null);
     assertEquals(original, ui(() -> a.game.pos().fen()));
@@ -145,6 +150,59 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     a = launch(new Intent(Intent.ACTION_MAIN));
     assertEquals(original, ui(() -> a.game.pos().fen()));
     assertEquals(2, (int) ui(() -> a.game.ply()));
+  }
+
+  public void testToolbarSidesAndEditorUndo() throws Exception {
+    initial();
+    click("黑方");
+    assertEquals(MainActivity.Mode.BOTH_HUMAN, ui(() -> a.mode));
+    click("红方");
+    assertEquals(MainActivity.Mode.HUMAN_BLACK, ui(() -> a.mode));
+    click("黑方");
+    assertEquals(MainActivity.Mode.BOTH_ENGINE, ui(() -> a.mode));
+    click("红方");
+    assertEquals(MainActivity.Mode.HUMAN_RED, ui(() -> a.mode));
+    click("精简");
+    assertTrue(ui(() -> a.prefs.flag("compactPanel", false)));
+    click("标准");
+    assertFalse(ui(() -> a.prefs.flag("compactPanel", true)));
+    click("摆子");
+    String before = ui(() -> a.board.position.fen());
+    click("清空");
+    click("摆放红帅");
+    tapSquare(4, 9);
+    assertEquals(Character.valueOf('K'), ui(() -> a.board.position.cells[9][4]));
+    click("撤销");
+    assertEquals(Character.valueOf(' '), ui(() -> a.board.position.cells[9][4]));
+    click("撤销");
+    assertEquals(before, ui(() -> a.board.position.fen()));
+    click("黑先走");
+    assertFalse(ui(() -> a.board.position.red));
+    click("取消");
+    assertFalse(ui(() -> a.editing));
+  }
+
+  public void testGalleryEntryAndCancel() throws Exception {
+    initial();
+    String original = ui(() -> a.game.pos().fen());
+    android.app.UiAutomation automation = getInstrumentation().getUiAutomation();
+    click("识图");
+    String foreground = "";
+    for (int i = 0; i < 80; i++) {
+      android.view.accessibility.AccessibilityNodeInfo root = automation.getRootInActiveWindow();
+      if (root != null && root.getPackageName() != null) {
+        foreground = root.getPackageName().toString();
+        if (!foreground.equals(a.getPackageName())) break;
+      }
+      Thread.sleep(100);
+    }
+    assertFalse("照片选择器未打开", foreground.isEmpty() || foreground.equals(a.getPackageName()));
+    assertFalse(foreground, foreground.endsWith(".documentsui"));
+    assertTrue(
+        automation.performGlobalAction(
+            android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK));
+    waitFor(() -> a.hasWindowFocus());
+    assertEquals(original, ui(() -> a.game.pos().fen()));
   }
 
   public void testSharedScreenshotBecomesEditableGame() throws Exception {
@@ -181,7 +239,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     click("移动");
     tapSquare(0, 6);
     tapSquare(0, 5);
-    if (!ui(() -> a.board.position.red)) click("黑先走");
+    click("红先走");
     click("完成");
     waitFor(() -> !a.editing);
     assertEquals(Character.valueOf('P'), ui(() -> a.game.pos().cells[5][0]));

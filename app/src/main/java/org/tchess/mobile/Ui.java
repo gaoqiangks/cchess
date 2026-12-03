@@ -13,14 +13,14 @@ final class Ui {
 
   static void theme(int style) {
     boolean dark = style == 3;
-    INK = dark ? 0xffedece5 : 0xff243a34;
-    MUTED = dark ? 0xffc5ccbd : 0xff57695f;
+    INK = dark ? 0xffedf0ec : 0xff242b29;
+    MUTED = dark ? 0xffbdc8c1 : 0xff626e68;
     ACCENT = dark ? 0xffedb6a5 : 0xff94503b;
-    PAPER = dark ? 0xff19251f : style == 1 ? 0xffeef3e8 : style == 2 ? 0xfffafafa : 0xfff8f6ef;
-    LINE = dark ? 0xff48564c : 0xffddd9cd;
-    GREEN = dark ? 0xff56806e : 0xff315a4e;
-    BUTTON = dark ? 0xff344139 : style == 1 ? 0xffdfe8d8 : 0xffecebe2;
-    ACTIVE = dark ? 0xff344a3a : 0xffe4eae0;
+    PAPER = dark ? 0xff19251f : style == 1 ? 0xfff1f6ef : style == 2 ? 0xffffffff : 0xfffcfbf8;
+    LINE = dark ? 0xff3d4841 : 0xffe2e5df;
+    GREEN = dark ? 0xff79b7a4 : 0xff286d60;
+    BUTTON = dark ? 0xff303c34 : style == 1 ? 0xffe3ece0 : 0xffeff1ec;
+    ACTIVE = dark ? 0xff354c42 : 0xffdcece5;
   }
 
   final Activity a;
@@ -69,7 +69,7 @@ final class Ui {
   }
 
   TextView button(String name, boolean primary, Runnable action) {
-    TextView t = label(name, 14, primary ? 0xffffffff : INK);
+    TextView t = label(name, 14, primary ? (PAPER == 0xff19251f ? 0xff142b22 : 0xffffffff) : INK);
     t.setGravity(Gravity.CENTER);
     t.setMaxLines(2);
     t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -106,6 +106,76 @@ final class Ui {
     View v = new View(a);
     v.setBackgroundColor(LINE);
     l.addView(v, -1, d(1));
+  }
+
+  ToolButton tool(
+      LinearLayout row, ToolButton.Icon icon, String label, String description, Runnable action) {
+    ToolButton view = new ToolButton(a, icon, label, description, action);
+    row.addView(view, new LinearLayout.LayoutParams(0, -1, 1));
+    return view;
+  }
+
+  TextView choice(String text, boolean selected, Runnable action) {
+    TextView v = label(text, 12, selected ? GREEN : MUTED);
+    v.setGravity(Gravity.CENTER);
+    v.setSelected(selected);
+    v.setSingleLine();
+    v.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
+    v.setBackground(shape(selected ? ACTIVE : BUTTON, 12));
+    v.setOnClickListener(x -> action.run());
+    v.setFocusable(true);
+    return v;
+  }
+
+  void drawer(String[] items, ToolButton.Icon[] icons, java.util.function.IntConsumer select) {
+    Dialog dialog = new Dialog(a);
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+    LinearLayout content = col();
+    content.setBackgroundColor(PAPER);
+    LinearLayout heading = bar(content, 69);
+    TextView title = title("TCHESS", 24);
+    title.setLetterSpacing(.045f);
+    title.setPadding(d(12), 0, 0, 0);
+    heading.addView(title, new LinearLayout.LayoutParams(0, -1, 1));
+    TextView close = button("关闭", false, dialog::dismiss);
+    heading.addView(close, d(52), d(36));
+    line(content);
+    ScrollView scroll = new ScrollView(a);
+    LinearLayout rows = col();
+    rows.setPadding(d(9), d(7), d(9), d(12));
+    scroll.addView(rows);
+    content.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+    for (int i = 0; i < items.length; i++) {
+      int index = i;
+      if (i == 4) line(rows);
+      LinearLayout row = row();
+      row.setPadding(d(3), 0, d(6), 0);
+      row.setBackground(shape(PAPER, 6));
+      ToolButton icon = new ToolButton(a, icons[i], "", items[i], () -> {});
+      icon.setClickable(false);
+      icon.setFocusable(false);
+      icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      row.addView(icon, d(42), d(36));
+      TextView name = label(items[i], 16, INK);
+      row.addView(name, new LinearLayout.LayoutParams(0, -1, 1));
+      row.addView(label("›", 20, MUTED));
+      row.setContentDescription(items[i]);
+      row.setFocusable(true);
+      row.setOnClickListener(
+          v -> {
+            dialog.dismiss();
+            select.accept(index);
+          });
+      rows.addView(row, -1, d(51));
+    }
+    dialog.setContentView(content);
+    Window win = dialog.getWindow();
+    win.setBackgroundDrawableResource(android.R.color.transparent);
+    win.setGravity(Gravity.START | Gravity.TOP);
+    win.setLayout(
+        Math.min(d(320), Math.round(a.getResources().getDisplayMetrics().widthPixels * .84f)), -1);
+    dialog.setCanceledOnTouchOutside(true);
+    dialog.show();
   }
 
   void choose(String title, String[] options, java.util.function.IntConsumer click) {

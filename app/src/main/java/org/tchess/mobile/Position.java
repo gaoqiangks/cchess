@@ -13,7 +13,8 @@ public final class Position {
   public static final String PIECES = "KABNRCPkabnrcp";
   public final char[][] cells;
   public final boolean red;
-  private final int quiet, round;
+  private final int quiet;
+  final int round;
 
   public Position(char[][] cells, boolean red) {
     this(cells, red, 0, 1);

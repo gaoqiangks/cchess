@@ -1,0 +1,170 @@
+package org.tchess.mobile;
+
+import android.graphics.Bitmap;
+import java.util.Arrays;
+import java.util.BitSet;
+
+/**
+ * A second view of long, thin coloured strokes. The original pixels remain available to the
+ * detector.
+ */
+final class OverlayFilter {
+  private static final double[][] DIRECTIONS = {
+    {1, 0},
+    {0, 1},
+    {.707, .707},
+    {.707, -.707},
+    {.894, .447},
+    {.894, -.447},
+    {.447, .894},
+    {.447, -.894}
+  };
+
+  static Bitmap withoutArrows(Bitmap source, float cell) {
+    int w = source.getWidth(), h = source.getHeight(), n = w * h;
+    int[] rgb = new int[n];
+    source.getPixels(rgb, 0, w, 0, 0, w, h);
+    byte[] hue = new byte[n];
+    for (int i = 0; i < n; i++) hue[i] = colour(rgb[i]);
+    byte[] marked = new byte[n];
+    int found = 0;
+    for (double[] dir : DIRECTIONS) {
+      int sx = (int) Math.round(.20 * cell * dir[0]), sy = (int) Math.round(.20 * cell * dir[1]);
+      int nx = (int) Math.round(-.14 * cell * dir[1]), ny = (int) Math.round(.14 * cell * dir[0]);
+      int edgeX = Math.max(Math.abs(3 * sx), Math.abs(nx)) + 1,
+          edgeY = Math.max(Math.abs(3 * sy), Math.abs(ny)) + 1;
+      int along = sx + sy * w, across = nx + ny * w;
+      for (int y = edgeY; y < h - edgeY; y += 2)
+        for (int x = edgeX; x < w - edgeX; x += 2) {
+          int p = y * w + x;
+          byte c = hue[p];
+          if (c == 0
+              || !same(c, hue[p - 3 * along])
+              || !same(c, hue[p + 3 * along])
+              || !same(c, hue[p - along])
+              || !same(c, hue[p + along])
+              || !same(c, hue[p - 2 * along])
+              || !same(c, hue[p + 2 * along])) continue;
+          if (same(c, hue[p - across]) || same(c, hue[p + across])) continue;
+          // Include both ends of this confirmed stroke. Only pixels of its colour are replaced.
+          for (int k = -3; k <= 3; k++) {
+            int q = p + k * along;
+            if (marked[q] == 0) {
+              marked[q] = c;
+              found++;
+            }
+          }
+        }
+    }
+    if (found < Math.max(12, cell * cell * .012)) return null;
+    int reach = Math.max(2, Math.round(.12f * cell));
+    byte[] mask = Arrays.copyOf(marked, n);
+    for (int p = 0; p < n; p++)
+      if (marked[p] != 0) {
+        int px = p % w, py = p / w;
+        for (int y = Math.max(0, py - reach); y <= Math.min(h - 1, py + reach); y++)
+          for (int x = Math.max(0, px - reach); x <= Math.min(w - 1, px + reach); x++) {
+            int q = y * w + x;
+            if (same(marked[p], hue[q])) mask[q] = marked[p];
+          }
+      }
+    int[] clean = rgb.clone();
+    int limit = Math.max(4, Math.round(cell * .32f));
+    for (int p = 0; p < n; p++)
+      if (mask[p] != 0) {
+        int px = p % w, py = p / w, total = 0, r = 0, g = 0, b = 0;
+        for (int distance = 2; distance <= limit && total < 2; distance += 2) {
+          for (int j = 0; j < 8; j++) {
+            int dx = NEIGHBOURS[j][0], dy = NEIGHBOURS[j][1];
+            int x = px + distance * dx, y = py + distance * dy;
+            if (x < 0 || y < 0 || x >= w || y >= h) continue;
+            int q = y * w + x;
+            if (mask[q] != 0 || same(mask[p], hue[q])) continue;
+            int v = rgb[q];
+            r += (v >> 16) & 255;
+            g += (v >> 8) & 255;
+            b += v & 255;
+            total++;
+          }
+        }
+        if (total != 0) clean[p] = 0xff000000 | (r / total) << 16 | (g / total) << 8 | b / total;
+      }
+    return Bitmap.createBitmap(clean, w, h, Bitmap.Config.ARGB_8888);
+  }
+
+  private static final int[][] NEIGHBOURS = {
+    {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}
+  };
+
+  // Twelve hue bins; muted wood, black grid lines and neutral piece faces are not stroke colours.
+  private static byte colour(int rgb) {
+    int r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
+    int hi = Math.max(r, Math.max(g, b)), lo = Math.min(r, Math.min(g, b)), delta = hi - lo;
+    if (hi < 78 || delta < 58 || delta * 100 < hi * 44) return 0;
+    float v =
+        hi == r
+            ? (g - b) / (float) delta
+            : hi == g ? 2 + (b - r) / (float) delta : 4 + (r - g) / (float) delta;
+    if (v < 0) v += 6;
+    // A broad range of brown-to-gold is shared by many board surfaces.
+    if (v > .30f && v < .86f && b < g && r > g) return 0;
+    return (byte) (1 + Math.round(v * 2) % 12);
+  }
+
+  private static boolean same(byte a, byte b) {
+    if (a == 0 || b == 0) return false;
+    int d = Math.abs(a - b);
+    return d <= 1 || d == 11;
+  }
+
+  // Stacked light buttons on a dark board can cover real men as well as empty intersections.
+  static BitSet socialButtons(Bitmap bitmap, Detector.Box grid) {
+    int w = bitmap.getWidth(), h = bitmap.getHeight();
+    int[] rgb = new int[w * h];
+    bitmap.getPixels(rgb, 0, w, 0, 0, w, h);
+    float sx = grid.w / 8, sy = grid.h / 9, left = grid.cx - grid.w / 2, top = grid.cy - grid.h / 2;
+    BitSet all = new BitSet(90);
+    int light = 0;
+    for (int y = 0; y < 9; y++)
+      for (int x = 0; x < 8; x++)
+        if (white(rgb, w, h, left + (x + .5f) * sx, top + (y + .5f) * sy)) light++;
+    if (light > 20) return all;
+    for (int file : new int[] {0, 8}) {
+      BitSet column = new BitSet(90);
+      for (int rank = 0; rank < 10; rank++) {
+        boolean found = false;
+        for (int dx = -1; dx <= 1 && !found; dx++)
+          for (int dy = -1; dy <= 1 && !found; dy++) {
+            float cx = left + (file + .25f * dx) * sx, cy = top + (rank + .32f * dy) * sy;
+            int inner = 0, ring = 0;
+            for (int k = 0; k < 16; k++) {
+              double a = k * Math.PI / 8;
+              float x = sx * (float) Math.cos(a), y = sy * (float) Math.sin(a);
+              if (white(rgb, w, h, cx + .08f * x, cy + .08f * y)) inner++;
+              if (white(rgb, w, h, cx + .17f * x, cy + .17f * y)) inner++;
+              if (white(rgb, w, h, cx + .24f * x, cy + .24f * y)) inner++;
+              if (white(rgb, w, h, cx + .45f * x, cy + .45f * y)) ring++;
+            }
+            found = inner >= 33 && ring <= 7 && inner - 3 * ring >= 13;
+          }
+        if (found) column.set(rank * 9 + file);
+      }
+      if (column.cardinality() >= 2 && column.length() - 1 - column.nextSetBit(0) >= 18)
+        all.or(column);
+    }
+    return all;
+  }
+
+  private static boolean white(int[] rgb, int w, int h, float x, float y) {
+    int px = Math.round(x), py = Math.round(y);
+    if (px < 0 || px >= w || py < 0 || py >= h) return false;
+    int colour = rgb[py * w + px],
+        r = colour >> 16 & 255,
+        g = colour >> 8 & 255,
+        b = colour & 255,
+        lo = Math.min(r, Math.min(g, b));
+    return lo > 190 && Math.max(r, Math.max(g, b)) - lo < 52;
+  }
+
+  private OverlayFilter() {}
+}

@@ -14,12 +14,15 @@ final class BoardView extends View {
     void drag(int from, int to);
 
     void menu();
+
+    boolean draggable(int square);
   }
 
   final Preferences prefs;
   private final Input input;
   Position position = Position.parse(Position.START);
   int selected = -1;
+  BitSet reviewSquares;
   boolean flipped;
   String lastMove = "";
   List<String> hints = Collections.emptyList(),
@@ -31,8 +34,14 @@ final class BoardView extends View {
   private float step, left, top;
   private int downSquare = -1;
   private boolean longPressed;
+  private boolean dragging;
+  private float downX, downY, fingerX, fingerY;
+  private final int slop;
   private String loadedSkin = "";
   private final Typeface desktopFont;
+  private final Typeface woodFont;
+  boolean freePlacement;
+  private List<Integer> dragTargets = Collections.emptyList();
   private final Map<String, Bitmap> skin = new HashMap<>();
   private final Runnable hold =
       () -> {
@@ -44,8 +53,10 @@ final class BoardView extends View {
   BoardView(Context ctx, Preferences prefs, Input input) {
     super(ctx);
     this.prefs = prefs;
+    slop = ViewConfiguration.get(ctx).getScaledTouchSlop();
     this.input = input;
     desktopFont = Typeface.createFromAsset(ctx.getAssets(), "font/chessman.ttf");
+    woodFont = Typeface.createFromAsset(ctx.getAssets(), "font/board-kai.ttf");
     setContentDescription("象棋棋盘");
     setClickable(true);
     setFocusable(true);
@@ -55,12 +66,16 @@ final class BoardView extends View {
     input.menu();
   }
 
+  Typeface face() {
+    return woodFont;
+  }
+
   private void geometry(float width, float height) {
-    float marginFactor = 9.34f;
+    float marginFactor = 9.10f;
     float factor =
         new float[] {1f, .78f, .87f, .94f, 1f}
             [Math.max(0, Math.min(4, prefs.number("boardSize", 0)))];
-    step = Math.min(width / marginFactor, height / (marginFactor + 1)) * factor;
+    step = Math.min(width / marginFactor, height / 10.26f) * factor;
     left = (width - 8 * step) / 2;
     top = (height - 9 * step) / 2;
   }
@@ -72,11 +87,11 @@ final class BoardView extends View {
   }
 
   private void loadSkin() {
-    String chosen = prefs.text("skin", "素木");
+    String chosen = prefs.text("skin", "榉木");
     if (chosen.equals(loadedSkin)) return;
     skin.clear();
     loadedSkin = chosen;
-    if (chosen.equals("素木") || chosen.equals("原版默认")) return;
+    if (chosen.equals("榉木") || chosen.equals("素木") || chosen.equals("原版默认")) return;
     ArrayList<String> files = new ArrayList<>(Arrays.asList("board", "mask", "mask2"));
     for (char c : Position.PIECES.toCharArray()) files.add(key(c));
     for (String f : files) {
@@ -106,8 +121,16 @@ final class BoardView extends View {
     geometry(width, height);
     loadSkin();
     boolean green = prefs.number("theme", 0) == 1;
-    int line = green ? 0xff657961 : 0xff795336;
-    c.drawColor(green ? 0xffe7ecdb : 0xfff2ddba);
+    boolean wood = loadedSkin.equals("榉木");
+    int line = wood ? 0xff815e3b : green ? 0xff657961 : 0xff795336;
+    c.drawColor(wood ? Ui.PAPER : green ? 0xffe7ecdb : 0xfff2ddba);
+    if (wood)
+      WoodBoard.drawSurface(
+          c,
+          new RectF(
+              left - .545f * step, top - .615f * step, left + 8.545f * step, top + 9.615f * step),
+          step,
+          p);
     Bitmap bg = skin.get("board");
     if (bg != null) {
       float padding = step * 2 / 3;
@@ -147,8 +170,22 @@ final class BoardView extends View {
               line(c, x + sx * .10f, y + sy * .10f, x + sx * .10f, y + sy * .21f, line, .023f);
             }
       }
-      text(c, "楚 河", left + 1.9f * step, top + 4.50f * step, .48f, 0xff89694c, PIECE_FONT);
-      text(c, "漢 界", left + 6.1f * step, top + 4.50f * step, .48f, 0xff89694c, PIECE_FONT);
+      text(
+          c,
+          "楚 河",
+          left + 1.9f * step,
+          top + 4.50f * step,
+          .58f,
+          0xff85633e,
+          wood ? woodFont : PIECE_FONT);
+      text(
+          c,
+          "漢 界",
+          left + 6.1f * step,
+          top + 4.50f * step,
+          .58f,
+          0xff85633e,
+          wood ? woodFont : PIECE_FONT);
     }
     if (prefs.flag("numbers", true)) {
       String red = "九八七六五四三二一", black = "１２３４５６７８９";
@@ -174,46 +211,21 @@ final class BoardView extends View {
     for (int i = 0; i < 90; i++) {
       char piece = position.at(i);
       if (piece == ' ') continue;
-      float x = x(i), y = y(i), r = step * .428f;
-      if (prefs.flag("shadow", true)) {
-        double angle = Math.toRadians(prefs.number("shadowAngle", 45));
-        float length = 2 * r * prefs.number("shadowLength", 10) / 100f;
-        p.setColor(0x48502f19);
-        c.drawCircle(
-            x + (float) Math.cos(angle) * length,
-            y + (float) Math.sin(angle) * length,
-            r * prefs.number("shadowSize", 95) / 100f,
-            p);
-      }
-      Bitmap custom = skin.get(key(piece));
-      if (custom != null) {
-        p.setColor(-1);
-        c.drawBitmap(custom, null, new RectF(x - r, y - r, x + r, y + r), p);
-      } else {
-        boolean desktop = loadedSkin.equals("原版默认");
-        int ink = Character.isUpperCase(piece) ? 0xffae382e : desktop ? 0xff167b7f : 0xff27382f;
-        p.setColor(desktop ? ink : 0xff865d39);
-        c.drawCircle(x, y, r, p);
-        p.setColor(desktop ? 0xfffafaf7 : 0xffffedcb);
-        c.drawCircle(x, y, r - step * .029f, p);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(step * .019f);
-        p.setColor(ink);
-        c.drawCircle(x, y, r - step * .066f, p);
-        p.setStyle(Paint.Style.FILL);
-        String mark = desktop ? com.sojourners.chess.util.XiangqiUtils.map.get(piece) : name(piece);
-        text(c, mark, x, y - step * .003f, .55f, ink, desktop ? desktopFont : PIECE_FONT);
-      }
+      if (dragging && i == downSquare) continue;
+      drawPiece(c, piece, x(i), y(i), step * (wood ? .453f : .428f), wood);
     }
+    if (reviewSquares != null)
+      for (int i = reviewSquares.nextSetBit(0); i >= 0; i = reviewSquares.nextSetBit(i + 1))
+        corners(c, i, 0xffca661b, .46f);
     if (lastMove.length() == 4) {
-      ring(c, Position.square(lastMove, 0), 0x995d7565, .17f);
-      ring(c, Position.square(lastMove, 2), 0xcc527c65, .465f);
+      corners(c, Position.square(lastMove, 0), 0xbb50746a, .36f);
+      corners(c, Position.square(lastMove, 2), 0xff467465, .455f);
     }
-    if (selected >= 0) ring(c, selected, 0xffb03c28, .48f);
-    for (int i : targets) {
-      p.setColor(0xb851775b);
-      if (position.at(i) == ' ') c.drawCircle(x(i), y(i), step * .088f, p);
-      else ring(c, i, 0xff63845d, .46f);
+    if (selected >= 0) corners(c, selected, 0xffa92e22, .48f);
+    for (int i : dragging ? dragTargets : targets) {
+      p.setColor(0xaf38776a);
+      if (position.at(i) == ' ') c.drawCircle(x(i), y(i), step * .095f, p);
+      else corners(c, i, 0xff458573, .46f);
     }
     if (prefs.flag("showBranches", true))
       for (int i = branches.size() - 1; i >= 0; i--) arrow(c, branches.get(i), "Branch", i + 1);
@@ -222,6 +234,43 @@ final class BoardView extends View {
         if (i < replies.size()) arrow(c, replies.get(i), "Reply", i + 1);
         arrow(c, hints.get(i), "First", i + 1);
       }
+    if (dragging && downSquare >= 0 && position.at(downSquare) != ' ') {
+      int to = hit(fingerX, fingerY);
+      if (to >= 0 && to != downSquare) corners(c, to, Ui.GREEN, .44f);
+      drawPiece(c, position.at(downSquare), fingerX, fingerY - step * .16f, step * .49f, wood);
+    }
+  }
+
+  private void drawPiece(Canvas c, char piece, float x, float y, float r, boolean wood) {
+    if (prefs.flag("shadow", true)) {
+      double angle = Math.toRadians(prefs.number("shadowAngle", 45));
+      float length = 2 * r * prefs.number("shadowLength", 10) / 100f;
+      p.setColor(0x48502f19);
+      c.drawCircle(
+          x + (float) Math.cos(angle) * length,
+          y + (float) Math.sin(angle) * length,
+          r * prefs.number("shadowSize", 95) / 100f,
+          p);
+    }
+    Bitmap custom = wood ? WoodBoard.piece(piece, woodFont) : skin.get(key(piece));
+    if (custom != null) {
+      p.setColor(-1);
+      c.drawBitmap(custom, null, new RectF(x - r, y - r, x + r, y + r), p);
+    } else {
+      boolean desktop = loadedSkin.equals("原版默认");
+      int ink = Character.isUpperCase(piece) ? 0xffae382e : desktop ? 0xff167b7f : 0xff27382f;
+      p.setColor(desktop ? ink : 0xff865d39);
+      c.drawCircle(x, y, r, p);
+      p.setColor(desktop ? 0xfffafaf7 : 0xffffedcb);
+      c.drawCircle(x, y, r - step * .029f, p);
+      p.setStyle(Paint.Style.STROKE);
+      p.setStrokeWidth(step * .019f);
+      p.setColor(ink);
+      c.drawCircle(x, y, r - step * .066f, p);
+      p.setStyle(Paint.Style.FILL);
+      String mark = desktop ? com.sojourners.chess.util.XiangqiUtils.map.get(piece) : name(piece);
+      text(c, mark, x, y - step * .003f, .55f, ink, desktop ? desktopFont : PIECE_FONT);
+    }
   }
 
   private float x(int i) {
@@ -246,12 +295,16 @@ final class BoardView extends View {
     c.drawText(s, x, y - (p.ascent() + p.descent()) / 2, p);
   }
 
-  private void ring(Canvas c, int i, int color, float radius) {
-    p.setStyle(Paint.Style.STROKE);
+  private void corners(Canvas c, int square, int color, float size) {
     p.setColor(color);
-    p.setStrokeWidth(step * .042f);
-    c.drawCircle(x(i), y(i), step * radius, p);
-    p.setStyle(Paint.Style.FILL);
+    p.setStrokeWidth(step * .052f);
+    float r = step * size, arm = step * .158f;
+    for (int dx : new int[] {-1, 1})
+      for (int dy : new int[] {-1, 1}) {
+        float xx = x(square) + dx * r, yy = y(square) + dy * r;
+        c.drawLine(xx - dx * arm, yy, xx, yy, p);
+        c.drawLine(xx, yy, xx, yy - dy * arm, p);
+      }
   }
 
   private void arrow(Canvas c, String m, String kind, int number) {
@@ -304,35 +357,69 @@ final class BoardView extends View {
     return true;
   }
 
+  private int hit(float px, float py) {
+    int x = Math.round((px - left) / step), y = Math.round((py - top) / step);
+    if (x < 0 || x > 8 || y < 0 || y > 9) return -1;
+    int i = y * 9 + x;
+    return flipped ? 89 - i : i;
+  }
+
   @Override
   public boolean onTouchEvent(MotionEvent e) {
     geometry(getWidth(), getHeight());
-    int x = Math.round((e.getX() - left) / step), y = Math.round((e.getY() - top) / step);
-    int square = x < 0 || x > 8 || y < 0 || y > 9 ? -1 : y * 9 + x;
-    if (flipped && square >= 0) square = 89 - square;
+    fingerX = e.getX();
+    fingerY = e.getY();
+    int square = hit(fingerX, fingerY);
     switch (e.getActionMasked()) {
       case MotionEvent.ACTION_DOWN:
+        downX = fingerX;
+        downY = fingerY;
         downSquare = square;
+        dragging = false;
         longPressed = false;
         postDelayed(hold, ViewConfiguration.getLongPressTimeout());
         return true;
       case MotionEvent.ACTION_MOVE:
-        if (square != downSquare) removeCallbacks(hold);
+        if (Math.hypot(fingerX - downX, fingerY - downY) > slop) {
+          removeCallbacks(hold);
+          if (!dragging && !longPressed && downSquare >= 0 && input.draggable(downSquare)) {
+            dragging = true;
+            dragTargets = freePlacement ? Collections.emptyList() : position.targets(downSquare);
+          }
+        }
+        if (dragging) invalidate();
         return true;
       case MotionEvent.ACTION_UP:
         removeCallbacks(hold);
-        performClick();
+        int from = downSquare;
+        boolean wasDragging = dragging;
+        dragging = false;
+        downSquare = -1;
         if (!longPressed && square >= 0) {
-          if (downSquare >= 0 && square != downSquare) input.drag(downSquare, square);
-          else input.tap(square);
+          if (from >= 0 && square != from && input.draggable(from)) input.drag(from, square);
+          else if (!wasDragging) {
+            performClick();
+            input.tap(square);
+          }
         }
+        invalidate();
         return true;
       case MotionEvent.ACTION_CANCEL:
         removeCallbacks(hold);
+        dragging = false;
+        downSquare = -1;
+        invalidate();
         return true;
       default:
         return true;
     }
+  }
+
+  @Override
+  protected void onDetachedFromWindow() {
+    removeCallbacks(hold);
+    dragging = false;
+    super.onDetachedFromWindow();
   }
 
   Bitmap image() {
