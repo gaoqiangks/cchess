@@ -3,7 +3,6 @@ package org.tchess.mobile;
 import android.content.Context;
 import android.graphics.*;
 import android.view.*;
-import java.io.*;
 import java.util.*;
 
 /** Touch and rendering share the same geometry, including on a flipped board. */
@@ -37,12 +36,9 @@ final class BoardView extends View {
   private boolean dragging;
   private float downX, downY, fingerX, fingerY;
   private final int slop;
-  private String loadedSkin = "";
-  private final Typeface desktopFont;
-  private final Typeface woodFont;
+  final ThemeArt art;
   boolean freePlacement;
   private List<Integer> dragTargets = Collections.emptyList();
-  private final Map<String, Bitmap> skin = new HashMap<>();
   private final Runnable hold =
       () -> {
         longPressed = true;
@@ -55,8 +51,7 @@ final class BoardView extends View {
     this.prefs = prefs;
     slop = ViewConfiguration.get(ctx).getScaledTouchSlop();
     this.input = input;
-    desktopFont = Typeface.createFromAsset(ctx.getAssets(), "font/chessman.ttf");
-    woodFont = Typeface.createFromAsset(ctx.getAssets(), "font/board-kai.ttf");
+    art = new ThemeArt(ctx);
     setContentDescription("象棋棋盘");
     setClickable(true);
     setFocusable(true);
@@ -66,49 +61,17 @@ final class BoardView extends View {
     input.menu();
   }
 
-  Typeface face() {
-    return woodFont;
-  }
-
   private void geometry(float width, float height) {
-    float marginFactor = 9.10f;
     float factor =
         new float[] {1f, .78f, .87f, .94f, 1f}
             [Math.max(0, Math.min(4, prefs.number("boardSize", 0)))];
-    step = Math.min(width / marginFactor, height / 10.26f) * factor;
+    geometry(width, height, factor);
+  }
+
+  private void geometry(float width, float height, float factor) {
+    step = Math.min(width / 9.10f, height / 10.26f) * factor;
     left = (width - 8 * step) / 2;
     top = (height - 9 * step) / 2;
-  }
-
-  String name(char piece) {
-    String symbols = "帥仕相傌俥炮兵將士象馬車砲卒";
-    int i = Position.PIECES.indexOf(piece);
-    return i < 0 ? "" : symbols.substring(i, i + 1);
-  }
-
-  private void loadSkin() {
-    String chosen = prefs.text("skin", "榉木");
-    if (chosen.equals(loadedSkin)) return;
-    skin.clear();
-    loadedSkin = chosen;
-    if (chosen.equals("榉木") || chosen.equals("素木") || chosen.equals("原版默认")) return;
-    ArrayList<String> files = new ArrayList<>(Arrays.asList("board", "mask", "mask2"));
-    for (char c : Position.PIECES.toCharArray()) files.add(key(c));
-    for (String f : files) {
-      try (InputStream stream =
-          chosen.equals("红黑")
-              ? getContext().getAssets().open("skins/红黑/" + f + ".png")
-              : new FileInputStream(
-                  new File(new File(getContext().getFilesDir(), "skins/" + chosen), f + ".png"))) {
-        Bitmap b = BitmapFactory.decodeStream(stream);
-        if (b != null) skin.put(f, b);
-      } catch (IOException ignored) {
-      }
-    }
-  }
-
-  private String key(char c) {
-    return (Character.isUpperCase(c) ? "r" : "b") + Character.toLowerCase(c);
   }
 
   @Override
@@ -117,21 +80,36 @@ final class BoardView extends View {
     drawBoard(c, getWidth(), getHeight());
   }
 
-  void drawBoard(Canvas c, float width, float height) {
-    geometry(width, height);
-    loadSkin();
+  Bitmap preview(String style, boolean surface) {
+    int w = 350, h = surface ? 350 : 180;
+    Bitmap sample = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+    Canvas c = new Canvas(sample);
+    if (surface) {
+      geometry(w, h, 1f);
+      drawSurface(c, style);
+    } else {
+      c.drawColor(Ui.BUTTON);
+      float r = h * .405f;
+      drawPiece(c, 'K', w * .27f, h * .49f, r, style);
+      drawPiece(c, 'k', w * .73f, h * .49f, r, style);
+    }
+    return sample;
+  }
+
+  private void drawSurface(Canvas c, String style) {
     boolean green = prefs.number("theme", 0) == 1;
-    boolean wood = loadedSkin.equals("榉木");
-    int line = wood ? 0xff815e3b : green ? 0xff657961 : 0xff795336;
-    c.drawColor(wood ? Ui.PAPER : green ? 0xffe7ecdb : 0xfff2ddba);
-    if (wood)
-      WoodBoard.drawSurface(
-          c,
-          new RectF(
-              left - .545f * step, top - .615f * step, left + 8.545f * step, top + 9.615f * step),
-          step,
-          p);
-    Bitmap bg = skin.get("board");
+    boolean wood = style.equals("榉木");
+    ThemeArt.Surface material = ThemeArt.Surface.find(style);
+    int line =
+        material != null ? material.grid : wood ? 0xff815e3b : green ? 0xff657961 : 0xff795336;
+    int river = material != null ? material.ink : 0xff85633e;
+    c.drawColor(wood || material != null ? Ui.PAPER : green ? 0xffe7ecdb : 0xfff2ddba);
+    RectF area =
+        new RectF(
+            left - .545f * step, top - .615f * step, left + 8.545f * step, top + 9.615f * step);
+    if (wood) WoodBoard.drawSurface(c, area, step, p);
+    else if (material != null) ThemeArt.surface(c, area, step, p, material);
+    Bitmap bg = art.boardImage(style);
     if (bg != null) {
       float padding = step * 2 / 3;
       p.setColor(0xffffffff);
@@ -176,16 +154,16 @@ final class BoardView extends View {
           left + 1.9f * step,
           top + 4.50f * step,
           .58f,
-          0xff85633e,
-          wood ? woodFont : PIECE_FONT);
+          river,
+          wood || material != null ? art.kai : PIECE_FONT);
       text(
           c,
           "漢 界",
           left + 6.1f * step,
           top + 4.50f * step,
           .58f,
-          0xff85633e,
-          wood ? woodFont : PIECE_FONT);
+          river,
+          wood || material != null ? art.kai : PIECE_FONT);
     }
     if (prefs.flag("numbers", true)) {
       String red = "九八七六五四三二一", black = "１２３４５６７８９";
@@ -208,11 +186,17 @@ final class BoardView extends View {
             Typeface.DEFAULT);
       }
     }
+  }
+
+  void drawBoard(Canvas c, float width, float height) {
+    geometry(width, height);
+    drawSurface(c, ThemeArt.selected(prefs, true));
+    String style = ThemeArt.selected(prefs, false);
     for (int i = 0; i < 90; i++) {
       char piece = position.at(i);
       if (piece == ' ') continue;
       if (dragging && i == downSquare) continue;
-      drawPiece(c, piece, x(i), y(i), step * (wood ? .453f : .428f), wood);
+      drawPiece(c, piece, x(i), y(i), step * (style.equals("榉木") ? .453f : .428f), style);
     }
     if (reviewSquares != null)
       for (int i = reviewSquares.nextSetBit(0); i >= 0; i = reviewSquares.nextSetBit(i + 1))
@@ -237,11 +221,11 @@ final class BoardView extends View {
     if (dragging && downSquare >= 0 && position.at(downSquare) != ' ') {
       int to = hit(fingerX, fingerY);
       if (to >= 0 && to != downSquare) corners(c, to, Ui.GREEN, .44f);
-      drawPiece(c, position.at(downSquare), fingerX, fingerY - step * .16f, step * .49f, wood);
+      drawPiece(c, position.at(downSquare), fingerX, fingerY - step * .16f, step * .49f, style);
     }
   }
 
-  private void drawPiece(Canvas c, char piece, float x, float y, float r, boolean wood) {
+  private void drawPiece(Canvas c, char piece, float x, float y, float r, String style) {
     if (prefs.flag("shadow", true)) {
       double angle = Math.toRadians(prefs.number("shadowAngle", 45));
       float length = 2 * r * prefs.number("shadowLength", 10) / 100f;
@@ -252,25 +236,8 @@ final class BoardView extends View {
           r * prefs.number("shadowSize", 95) / 100f,
           p);
     }
-    Bitmap custom = wood ? WoodBoard.piece(piece, woodFont) : skin.get(key(piece));
-    if (custom != null) {
-      p.setColor(-1);
-      c.drawBitmap(custom, null, new RectF(x - r, y - r, x + r, y + r), p);
-    } else {
-      boolean desktop = loadedSkin.equals("原版默认");
-      int ink = Character.isUpperCase(piece) ? 0xffae382e : desktop ? 0xff167b7f : 0xff27382f;
-      p.setColor(desktop ? ink : 0xff865d39);
-      c.drawCircle(x, y, r, p);
-      p.setColor(desktop ? 0xfffafaf7 : 0xffffedcb);
-      c.drawCircle(x, y, r - step * .029f, p);
-      p.setStyle(Paint.Style.STROKE);
-      p.setStrokeWidth(step * .019f);
-      p.setColor(ink);
-      c.drawCircle(x, y, r - step * .066f, p);
-      p.setStyle(Paint.Style.FILL);
-      String mark = desktop ? com.sojourners.chess.util.XiangqiUtils.map.get(piece) : name(piece);
-      text(c, mark, x, y - step * .003f, .55f, ink, desktop ? desktopFont : PIECE_FONT);
-    }
+    p.setColor(Color.WHITE);
+    c.drawBitmap(art.piece(style, piece), null, new RectF(x - r, y - r, x + r, y + r), p);
   }
 
   private float x(int i) {

@@ -11,6 +11,8 @@ import android.test.InstrumentationTestCase;
 import android.view.*;
 import android.widget.TextView;
 import java.io.*;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.function.Predicate;
@@ -110,7 +112,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     a = launch(new Intent(Intent.ACTION_MAIN));
     ui(
         () -> {
-          a.halt();
+          a.stopEngineAndPlayback();
           a.parentGame = null;
           a.game = new Game(Position.START);
           a.session.reset("", "");
@@ -322,7 +324,10 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
         });
     click("开始或停止持续分析");
     Predicate<View> firstLine =
-        v -> v instanceof TextView && ((TextView) v).getText().toString().startsWith("线路 1 ");
+        v ->
+            v instanceof TextView
+                && v.getContentDescription() != null
+                && v.getContentDescription().toString().startsWith("分析线路 1，");
     waitFor(() -> find(a.getWindow().getDecorView(), firstLine) != null);
     ui(
         () -> {
@@ -355,6 +360,153 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     assertNotNull(adaptive.getBackground());
     assertNotNull(adaptive.getForeground());
     if (Build.VERSION.SDK_INT >= 33) assertNotNull(adaptive.getMonochrome());
+  }
+
+  private TextView variationMove(boolean red, int ply) {
+    String prefix = (red ? "红方第" : "黑方第") + ply + "着 ";
+    return (TextView)
+        find(
+            a.getWindow().getDecorView(),
+            v ->
+                v instanceof TextView
+                    && v.getContentDescription() != null
+                    && v.getContentDescription().toString().startsWith(prefix));
+  }
+
+  private void waitForAnalysis(boolean red) throws Exception {
+    waitFor(
+        () ->
+            a.analysis
+                && a.game.pos().red == red
+                && !a.board.hints.isEmpty()
+                && a.game.pos().legal(a.board.hints.get(0))
+                && variationMove(red, 1) != null
+                && a.game
+                    .pos()
+                    .notation(a.board.hints.get(0))
+                    .contentEquals(variationMove(red, 1).getText()));
+  }
+
+  public void testContinuousAnalysisAcrossHistoryAndBranches() throws Exception {
+    initial();
+    click("黑方");
+    click("标准");
+    tapSquare(7, 7);
+    tapSquare(4, 7);
+    tapSquare(7, 2);
+    tapSquare(4, 2);
+    assertEquals("h2e2 h7e7", ui(() -> a.game.history()));
+    click("开始或停止持续分析");
+    waitForAnalysis(true);
+    waitFor(() -> variationMove(true, 5) != null);
+    ui(
+        () -> {
+          int[][] pos = new int[5][2];
+          for (int i = 0; i < 5; i++) variationMove(i % 2 == 0, i + 1).getLocationOnScreen(pos[i]);
+          for (int i = 1; i < 4; i++) {
+            assertEquals(pos[0][1], pos[i][1]);
+            assertTrue(pos[i][0] > pos[i - 1][0]);
+          }
+          assertEquals(pos[0][0], pos[4][0]);
+          assertTrue(pos[4][1] > pos[0][1]);
+          assertTrue(
+              variationMove(true, 1).getCurrentTextColor()
+                  != variationMove(false, 2).getCurrentTextColor());
+          return true;
+        });
+    click("上一步");
+    waitForAnalysis(false);
+    click("下一步");
+    waitForAnalysis(true);
+    click("上一步");
+    tapSquare(1, 2);
+    tapSquare(4, 2);
+    assertEquals("h2e2 b7e7", ui(() -> a.game.history()));
+    waitForAnalysis(true);
+    click("上一步");
+    click("下一步");
+    click("上一步");
+    waitForAnalysis(false);
+    assertEquals("h2e2", ui(() -> a.game.history()));
+    click("摆子");
+    click("取消");
+    waitForAnalysis(false);
+    ui(
+        () -> {
+          a.finish();
+          return true;
+        });
+    getInstrumentation().waitForIdleSync();
+    a = launch(new Intent(Intent.ACTION_MAIN));
+    assertTrue("重新打开后应继续分析", ui(() -> a.analysis));
+    assertEquals("重新打开后应恢复当前棋步", "h2e2", ui(() -> a.game.history()));
+    assertEquals("重新打开后应显示分析面板", 1, (int) ui(() -> a.prefs.number("panelTab", 1)));
+    waitForAnalysis(false);
+    click("开始或停止持续分析");
+    click("上一步");
+    assertFalse(ui(() -> a.analysis));
+    assertTrue(ui(() -> a.board.hints.isEmpty()));
+  }
+
+  public void testRecordNamesUseLocalTimeAndRoundTrip() throws Exception {
+    Game g = new Game(Position.START);
+    String time = Records.recordTitle(g, "");
+    assertTrue(time, time.matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}"));
+    g.play("h2e2");
+    assertEquals(time, Records.recordTitle(g, ""));
+    String filename = Records.fileBase(time) + ".txq";
+    assertFalse(filename.contains(":"));
+    assertEquals(time + ".txq", Records.displayName(filename));
+    assertEquals(time + " (2).txq", Records.displayName(Records.fileBase(time) + " (2).txq"));
+    assertEquals(time, Records.recordTitle(new Game(Position.START), filename));
+    File f =
+        File.createTempFile(
+            "time-name-", ".txq", getInstrumentation().getTargetContext().getCacheDir());
+    try {
+      Records.saveNamed(g, time, "txq", f);
+      assertEquals(time, Records.read(f, "txq").manual.getName());
+      g.manual.setName("春季比赛");
+      assertEquals("春季比赛", Records.recordTitle(g, filename));
+    } finally {
+      f.delete();
+    }
+  }
+
+  public void testIndependentThemeArtAndLegacySelection() throws Exception {
+    initial();
+    ui(
+        () -> {
+          String old = a.prefs.text("skin", "榉木");
+          String board = a.prefs.data.getString("boardStyle", null),
+              men = a.prefs.data.getString("pieceStyle", null);
+          try {
+            a.prefs.data.edit().remove("boardStyle").remove("pieceStyle").apply();
+            a.prefs.set("skin", "原版默认");
+            assertEquals("素木", ThemeArt.selected(a.prefs, true));
+            assertEquals("原版默认", ThemeArt.selected(a.prefs, false));
+            a.prefs.set("pieceStyle", "白瓷");
+            assertEquals("素木", ThemeArt.selected(a.prefs, true));
+            a.prefs.set("boardStyle", "青玉");
+            assertEquals("白瓷", ThemeArt.selected(a.prefs, false));
+            for (boolean surfaces : new boolean[] {true, false}) {
+              List<String> styles = ThemeArt.choices(a, surfaces);
+              assertTrue(styles.size() >= 7);
+              Set<Integer> distinct = new java.util.HashSet<>();
+              for (String style : styles) {
+                Bitmap bmp = a.board.preview(style, surfaces);
+                int[] data = new int[bmp.getWidth() * bmp.getHeight()];
+                bmp.getPixels(data, 0, bmp.getWidth(), 0, 0, bmp.getWidth(), bmp.getHeight());
+                distinct.add(java.util.Arrays.hashCode(data));
+                bmp.recycle();
+              }
+              assertTrue(distinct.size() >= 7);
+            }
+          } finally {
+            a.prefs.set("skin", old);
+            a.prefs.data.edit().putString("boardStyle", board).putString("pieceStyle", men).apply();
+          }
+          return true;
+        });
   }
 
   public void testNewGameAndIndependentAutosave() throws Exception {

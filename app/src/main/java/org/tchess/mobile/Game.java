@@ -7,6 +7,7 @@ import java.util.List;
 
 final class Game {
   final ChessManual manual;
+  String suggestedSaveTime;
   private final ArrayList<ManualRecord> path = new ArrayList<>();
   private final ArrayList<Position> positions = new ArrayList<>();
 

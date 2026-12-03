@@ -401,7 +401,8 @@ final class DocumentActions {
         new String[] {"TXQ · 完整棋谱树和评分", "PGN · 当前线路文本", "XQF · 象棋演播室", "CBR · 象棋桥"},
         i -> {
           String ext = Records.FORMATS[i];
-          if (stage(ext)) create(WRITE, stagedTitle + "." + ext, "application/octet-stream");
+          if (stage(ext))
+            create(WRITE, Records.fileBase(stagedTitle) + "." + ext, "application/octet-stream");
         });
   }
 
@@ -437,28 +438,22 @@ final class DocumentActions {
     return folder;
   }
 
-  private String title() {
-    return title(a.game, a.parentGame == null ? a.session.name : "");
-  }
-
-  private String title(Game game, String source) {
-    String s = game.manual.getName();
-    if (s == null || s.trim().isEmpty()) {
-      int dot = source.lastIndexOf('.');
-      if (dot > 0) s = source.substring(0, dot);
+  private String recordTitle(Game game) {
+    String source = "";
+    if (game == a.parentGame || a.parentGame == null) {
+      source = a.session.name;
+      if (source.isEmpty() || source.startsWith("自动保存-"))
+        source = a.prefs.text("localRecordName:" + a.session.id, source);
     }
-    if (s == null || s.trim().isEmpty()) return "我的棋谱";
-    String base = s.trim().replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
-    return base.substring(
-        0, base.offsetByCodePoints(0, Math.min(56, base.codePointCount(0, base.length()))));
+    return Records.recordTitle(game, source);
   }
 
   private boolean stage(String ext) {
     try {
       discardStage();
-      stagedTitle = title();
+      stagedTitle = recordTitle(a.game);
       staged = File.createTempFile("export-", "." + ext, a.getCacheDir());
-      Records.save(a.game.manual, ext, staged);
+      Records.saveNamed(a.game, stagedTitle, ext, staged);
       stagedSession = a.parentGame == null ? a.session.id : "";
       stagedRevision = a.session.revision;
       return true;
@@ -524,6 +519,7 @@ final class DocumentActions {
       }
       used.add(e.name);
     }
+    base = Records.fileBase(base);
     String filename = base + ".txq";
     for (int n = 2; used.contains(filename); n++) filename = base + " (" + n + ").txq";
     ContentResolver resolver = a.getContentResolver();
@@ -550,7 +546,7 @@ final class DocumentActions {
     }
     File f = staged;
     String documentId = stagedSession;
-    String base = stagedTitle.isEmpty() ? title() : stagedTitle;
+    String base = stagedTitle.isEmpty() ? recordTitle(a.game) : stagedTitle;
     long revision = stagedRevision;
     Game study = a.parentGame == null ? null : a.game;
     Uri associated = study != null && savedStudy == study ? savedStudyFile : null;
@@ -618,12 +614,12 @@ final class DocumentActions {
             || game.manual.getHead().getList().isEmpty()
                 && Position.START.equals(game.manual.getFenCode()))) return;
     if (game == lastAutoGame && id.equals(lastAutoId) && lastAutoRevision == revision) return;
-    String base = title(game, a.session.name);
+    String base = recordTitle(game);
     Uri source = a.session.uri.isEmpty() ? null : Uri.parse(a.session.uri);
     File tmp = null;
     try {
       tmp = File.createTempFile("autosave-", ".txq", a.getCacheDir());
-      Records.save(game.manual, "txq", tmp);
+      Records.saveNamed(game, base, "txq", tmp);
     } catch (Exception e) {
       if (tmp != null) tmp.delete();
       a.notice("自动保存失败：" + e.getMessage());
@@ -757,7 +753,15 @@ final class DocumentActions {
   }
 
   void saveImage() {
-    create(BOARD_PNG, title() + ".png", "image/png");
+    String title = a.game.manual.getName();
+    if ((title == null || title.trim().isEmpty())
+        && a.parentGame == null
+        && a.session.name.lastIndexOf('.') > 0)
+      title = a.session.name.substring(0, a.session.name.lastIndexOf('.'));
+    create(
+        BOARD_PNG,
+        (title == null || title.trim().isEmpty() ? "我的棋谱" : Records.fileBase(title)) + ".png",
+        "image/png");
   }
 
   private void exportBoard(Uri dest) {
@@ -936,6 +940,7 @@ final class DocumentActions {
         if (saved != null && saved.modified >= e.modified) continue;
         e.name = a.prefs.text("localRecordName:" + id, e.name);
       }
+      e.name = Records.displayName(e.name);
       visible.add(e);
     }
     visible.sort(

@@ -52,7 +52,7 @@ public final class MainActivity extends Activity {
   private final Runnable infoPaint = this::paintInfo;
 
   private void paintInfo() {
-    if (!editing) {
+    if (foreground && !editing) {
       updateStatus();
       if (tab == 1) drawPanel();
     }
@@ -72,6 +72,7 @@ public final class MainActivity extends Activity {
   boolean analysis, paused, foreground, closed, editing, playing, scoring;
   boolean scratchFlip;
   private boolean once, thinking;
+  private int analysisRetryMs = 1000;
   private int scoreOrigin, selected = -1, tab;
   private volatile int epoch;
   private long lastPaint;
@@ -90,6 +91,7 @@ public final class MainActivity extends Activity {
     super.onCreate(state);
     ui = new Ui(this);
     prefs = new Preferences(this);
+    analysis = prefs.flag("continuousAnalysis", false);
     tab = Math.max(0, Math.min(3, prefs.number("panelTab", 1)));
     compact = prefs.flag("compactPanel", false);
     books = new Books(this, prefs);
@@ -504,7 +506,7 @@ public final class MainActivity extends Activity {
         (parentGame == null ? "" : "推演 · ")
             + turn
             + (game.pos().checked() ? "应将" : "行棋")
-            + (thinking ? "  ·  计算中" : paused ? "  ·  已暂停" : ""));
+            + (thinking ? "  ·  计算中" : paused && !analysis ? "  ·  已暂停" : ""));
     String s = message.isEmpty() ? modeText() + "  ·  第 " + game.pos().round + " 回合" : message;
     Engine.Info info = lines.get(1);
     if (thinking && info != null && info.depth > 0)
@@ -730,15 +732,15 @@ public final class MainActivity extends Activity {
       list.setSelection(Math.max(0, (game.ply() + (blackFirst ? 1 : 0) + 1) / 2 - 1));
   }
 
-  String pvText(String raw) {
-    Position p = Position.parse(game.pos().fen());
+  List<String> pvMoves(String raw, int limit) {
+    Position p = game.pos();
     ArrayList<String> names = new ArrayList<>();
     for (String move : raw.split(" ")) {
-      if (names.size() >= 16 || !p.legal(move)) break;
+      if (names.size() >= limit || !p.legal(move)) break;
       names.add(p.notation(move));
       p = p.after(move);
     }
-    return String.join("  ", names);
+    return names;
   }
 
   static String score(Integer s) {
@@ -817,37 +819,56 @@ public final class MainActivity extends Activity {
   }
 
   void browse(int ply) {
-    halt();
+    pausePlay();
     game.seek(ply);
     selected = -1;
     excluded.clear();
+    lastSuggestion = "";
     persistSoon();
     refreshSearch();
   }
 
   void pickMode(Mode m) {
     if (m != Mode.BOTH_HUMAN && !requireEngine()) return;
-    halt();
+    pausePlay();
     mode = m;
     prefs.set("modePlay", m.ordinal());
-    analysis = false;
     paused = false;
     refreshSearch();
   }
 
   void toggleAnalysis() {
     if (!analysis && !requireEngine()) return;
-    boolean enable = !analysis;
-    halt();
-    analysis = enable;
+    pausePlay();
+    setAnalysis(!analysis);
     paused = !analysis;
-    tab = 1;
-    makeLayout();
+    switchTab(1);
     refreshSearch();
   }
 
-  void halt() {
-    analysis = false;
+  private void setAnalysis(boolean enabled) {
+    analysis = enabled;
+    prefs.set("continuousAnalysis", enabled);
+  }
+
+  void stopEngineAndPlayback() {
+    setAnalysis(false);
+    pausePlay();
+    refreshSearch();
+  }
+
+  void pauseForMenu() {
+    if (analysis && !once && !scoring) {
+      playing = false;
+      paused = true;
+      updateStatus();
+    } else {
+      pausePlay();
+      refreshSearch();
+    }
+  }
+
+  private void pausePlay() {
     once = false;
     scoring = false;
     playing = false;
@@ -863,6 +884,7 @@ public final class MainActivity extends Activity {
 
   void refreshSearch() {
     invalidateSearch();
+    analysisRetryMs = 1000;
     lines.clear();
     candidates = new Books.Result();
     message = "";
@@ -870,7 +892,7 @@ public final class MainActivity extends Activity {
     drawBoard();
     updateStatus();
     drawPanel();
-    if (!foreground) return;
+    if (!foreground && !analysis) return;
     if (game.pos().engineProblem() == null && !game.pos().hasMove()) {
       terminal();
       return;
@@ -878,10 +900,16 @@ public final class MainActivity extends Activity {
     int token = epoch;
     boolean automated = (!paused && engineSide()) || once,
         search = automated || analysis || scoring;
+    if (search && prefs.text("engineId", "builtin").isEmpty()) {
+      message = "等待添加引擎";
+      updateStatus();
+      drawPanel();
+      return;
+    }
     boolean bookPlay =
         automated && !scoring && !analysis && excluded.isEmpty() && prefs.flag("bookMoves", true);
     boolean hasBooks = (prefs.flag("cloud", false) || !prefs.list("books").isEmpty());
-    if ((bookPlay || tab == 2) && hasBooks) {
+    if (foreground && (bookPlay || tab == 2) && hasBooks) {
       Position p = Position.parse(game.pos().fen());
       int ply = game.ply();
       bookWorker.execute(
@@ -918,9 +946,10 @@ public final class MainActivity extends Activity {
     Position p = game.pos();
     String problem = p.engineProblem();
     if (problem != null) {
-      halt();
+      pausePlay();
       message = problem;
       updateStatus();
+      drawPanel();
       return;
     }
     Engine.Config config = prefs.engine();
@@ -934,12 +963,15 @@ public final class MainActivity extends Activity {
             if (!excluded.contains(m)) rest.add(m);
           }
       if (rest.isEmpty()) {
-        halt();
-        message = "没有其他合法着法";
-        updateStatus();
-        return;
-      }
-      restriction = String.join(" ", config.protocol.equals("ucci") ? excluded : rest);
+        if (!analysis) {
+          pausePlay();
+          message = "没有其他合法着法";
+          updateStatus();
+          drawPanel();
+          return;
+        }
+        excluded.clear();
+      } else restriction = String.join(" ", config.protocol.equals("ucci") ? excluded : rest);
     }
     thinking = true;
     updateStatus();
@@ -960,8 +992,16 @@ public final class MainActivity extends Activity {
 
           public void info(Engine.Info value) {
             if (token != epoch) return;
+            if (value.pv.isEmpty()) {
+              if (value.score == null) return;
+              Engine.Info last = lines.get(value.line);
+              if (last != null) value.pv = last.pv;
+            }
+            analysisRetryMs = 1000;
+            message = "";
             lines.put(value.line, value);
             if (value.line == 1 && !value.pv.isEmpty()) lastSuggestion = value.pv.split(" ")[0];
+            if (!foreground) return;
             long now = SystemClock.elapsedRealtime();
             if (now - lastPaint > 140) {
               lastPaint = now;
@@ -987,26 +1027,46 @@ public final class MainActivity extends Activity {
               if (p.legal(m)) delayedMove(token, m, false);
               else if (!p.hasMove()) terminal();
               else {
-                halt();
+                pausePlay();
                 message = "引擎结束搜索：" + m;
                 updateStatus();
+                if (analysis) retryAnalysis(epoch, 1000);
               }
             } else {
               drawBoard();
               updateStatus();
               drawPanel();
+              if (analysis) retryAnalysis(token, 1000);
             }
           }
 
           public void error(String why) {
             if (token != epoch) return;
-            halt();
+            thinking = false;
+            if (analysis && !once && !scoring) {
+              message = why;
+              updateStatus();
+              drawPanel();
+              retryAnalysis(token, analysisRetryMs);
+              analysisRetryMs = Math.min(30000, analysisRetryMs * 2);
+              return;
+            }
+            pausePlay();
             message = why;
             updateStatus();
             drawPanel();
             notice(why);
+            if (analysis) retryAnalysis(epoch, 1000);
           }
         });
+  }
+
+  private void retryAnalysis(int token, int delayMs) {
+    main.postDelayed(
+        () -> {
+          if (token == epoch && analysis && !editing && !closed) startSearch(token);
+        },
+        delayMs);
   }
 
   private void terminal() {
@@ -1015,7 +1075,7 @@ public final class MainActivity extends Activity {
       finishScore();
       return;
     }
-    halt();
+    pausePlay();
     message = (game.pos().red ? "黑" : "红") + "胜 · " + (game.pos().checked() ? "将死" : "困毙");
     playSound("win");
     updateStatus();
@@ -1040,7 +1100,7 @@ public final class MainActivity extends Activity {
       engine.moveNow();
       return;
     }
-    halt();
+    pausePlay();
     once = true;
     paused = false;
     refreshSearch();
@@ -1050,7 +1110,7 @@ public final class MainActivity extends Activity {
   void alternative() {
     if (!requireEngine()) return;
     String previous = lastSuggestion;
-    if (!thinking && game.ply() > 0 && !engineSide() && mode != Mode.BOTH_HUMAN) {
+    if (!analysis && !thinking && game.ply() > 0 && !engineSide() && mode != Mode.BOTH_HUMAN) {
       previous = game.node().getMove();
       game.back();
     }
@@ -1059,17 +1119,15 @@ public final class MainActivity extends Activity {
       return;
     }
     excluded.add(previous);
-    boolean analyse = analysis;
-    halt();
-    analysis = analyse;
+    pausePlay();
     paused = false;
-    once = !analyse;
+    once = !analysis;
     refreshSearch();
   }
 
   void probe(Runnable done) {
     if (!requireEngine()) return;
-    halt();
+    pausePlay();
     engine.submit(
         prefs.engine(),
         Position.START,
@@ -1080,10 +1138,12 @@ public final class MainActivity extends Activity {
           public void options(List<String> opts) {
             engineOptions = opts;
             done.run();
+            if (analysis) refreshSearch();
           }
 
           public void error(String s) {
             notice(s);
+            if (analysis) refreshSearch();
           }
         });
     updateStatus();
@@ -1091,14 +1151,15 @@ public final class MainActivity extends Activity {
 
   void playback() {
     if (playing) {
-      halt();
+      pausePlay();
       refreshSearch();
       return;
     }
-    halt();
+    pausePlay();
     if (game.node().getList().isEmpty()) game.reset();
     if (game.node().getList().isEmpty()) {
       notice("棋谱中尚无着法");
+      refreshSearch();
       return;
     }
     playing = true;
@@ -1128,7 +1189,7 @@ public final class MainActivity extends Activity {
       finishScore();
       return;
     }
-    halt();
+    pausePlay();
     scoreOrigin = game.ply();
     game.reset();
     scoring = true;
@@ -1138,7 +1199,7 @@ public final class MainActivity extends Activity {
 
   private void finishScore() {
     int at = scoreOrigin;
-    halt();
+    pausePlay();
     game.seek(at);
     sessionDirty();
     refreshSearch();
@@ -1169,7 +1230,7 @@ public final class MainActivity extends Activity {
 
   private void replace(Game next, String name, String uri, Mode nextMode) {
     if (records.auto(session.id)) persist();
-    halt();
+    pausePlay();
     parentGame = null;
     game = next;
     session.reset(name, uri);
@@ -1192,7 +1253,7 @@ public final class MainActivity extends Activity {
       exitStudy();
       return;
     }
-    halt();
+    pausePlay();
     parentGame = game;
     game = new Game(game.pos().fen());
     scratchFlip = board.flipped;
@@ -1207,7 +1268,7 @@ public final class MainActivity extends Activity {
     String history = game.history();
     Runnable back =
         () -> {
-          halt();
+          pausePlay();
           game = parentGame;
           parentGame = null;
           prefs.set("flip", scratchFlip);
@@ -1237,7 +1298,7 @@ public final class MainActivity extends Activity {
   }
 
   void enterEditor(char[][] b, boolean red, BitSet review) {
-    halt();
+    pausePlay();
     reviewSquares = review;
     editHistory.clear();
     editing = true;
@@ -1306,7 +1367,7 @@ public final class MainActivity extends Activity {
       row.addView(who, ui.d(22), -1);
       for (char man : sidePieces.toCharArray()) {
         ImageButton piece = new ImageButton(this);
-        piece.setImageBitmap(WoodBoard.piece(man, board.face()));
+        piece.setImageBitmap(board.art.piece(ThemeArt.selected(prefs, false), man));
         piece.setScaleType(ImageView.ScaleType.FIT_CENTER);
         piece.setPadding(ui.d(2), ui.d(1), ui.d(2), ui.d(1));
         piece.setBackground(ui.shape(brush == man ? Ui.ACTIVE : Color.TRANSPARENT, 7));
@@ -1531,19 +1592,27 @@ public final class MainActivity extends Activity {
   protected void onStart() {
     super.onStart();
     foreground = true;
-    refreshSearch();
+    if (analysis && thinking && !editing && !scoring && !once) {
+      drawBoard();
+      updateStatus();
+      drawPanel();
+    } else refreshSearch();
   }
 
   @Override
   protected void onStop() {
     foreground = false;
     playing = false;
+    boolean transientSearch = once || scoring;
     if (scoring) {
       game.seek(scoreOrigin);
       scoring = false;
       paused = true;
     }
-    invalidateSearch();
+    if (analysis && transientSearch && !isFinishing()) {
+      once = false;
+      refreshSearch();
+    } else if (!analysis || isFinishing()) invalidateSearch();
     main.removeCallbacks(saveJob);
     persist();
     super.onStop();

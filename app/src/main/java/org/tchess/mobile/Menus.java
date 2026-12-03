@@ -2,9 +2,7 @@ package org.tchess.mobile;
 
 import android.app.*;
 import android.content.*;
-import android.content.pm.*;
 import android.net.Uri;
-import android.util.Rational;
 import android.widget.*;
 import com.sojourners.chess.model.ManualRecord;
 import java.io.*;
@@ -74,10 +72,7 @@ final class Menus {
         () -> {
           if (!a.analysis) a.toggleAnalysis();
         },
-        () -> {
-          a.halt();
-          a.refreshSearch();
-        },
+        a::stopEngineAndPlayback,
         a::immediate,
         a::alternative);
   }
@@ -185,8 +180,7 @@ final class Menus {
   }
 
   void note() {
-    a.halt();
-    a.refreshSearch();
+    a.pauseForMenu();
     Ui.Form f = ui.new Form("棋步注解");
     ManualRecord node = a.game.node();
     EditText t =
@@ -202,8 +196,7 @@ final class Menus {
   }
 
   private void metadata() {
-    a.halt();
-    a.refreshSearch();
+    a.pauseForMenu();
     Ui.Form f = ui.new Form("比赛信息");
     com.sojourners.chess.manual.ChessManual m = a.game.manual;
     EditText n = f.field("比赛名", m.getName(), false),
@@ -222,8 +215,7 @@ final class Menus {
   }
 
   void branches() {
-    a.halt();
-    a.refreshSearch();
+    a.pauseForMenu();
     ManualRecord parent = a.game.node();
     List<ManualRecord> children = parent.getList();
     if (children.isEmpty()) {
@@ -275,7 +267,7 @@ final class Menus {
       a.notice("当前位于开始局面");
       return;
     }
-    a.halt();
+    a.pauseForMenu();
     ui.confirm(
         "删除棋步",
         "删除当前着及其全部后续变化？",
@@ -635,58 +627,102 @@ final class Menus {
   private void appearance() {
     list(
         "外观与布局",
-        new String[] {"棋盘与主题", "箭头配色与棋子阴影", "导入桌面棋盘皮肤目录", "小窗查看棋盘", "翻转棋盘"},
-        this::display,
-        this::colors,
-        () -> a.files.pick(DocumentActions.SKIN),
-        () -> {
-          if (!a.getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-            a.notice("此设备未提供画中画");
-            return;
-          }
-          if (!a.enterPictureInPictureMode(
-              new PictureInPictureParams.Builder().setAspectRatio(new Rational(9, 10)).build()))
-            a.notice("系统未允许画中画");
-        },
-        a::flip);
+        new String[] {"棋盘", "棋子", "箭头配色与棋子阴影"},
+        () -> themeGallery(true),
+        () -> themeGallery(false),
+        this::colors);
   }
 
-  private void display() {
-    ArrayList<String> skins = new ArrayList<>(Arrays.asList("榉木", "素木", "原版默认", "红黑"));
-    File dir = new File(a.getFilesDir(), "skins");
-    String[] custom = dir.list();
-    if (custom != null) skins.addAll(Arrays.asList(custom));
-    Ui.Form f = ui.new Form("棋盘与主题");
-    Spinner skin =
-        f.select("棋盘皮肤", skins.toArray(new String[0]), skins.indexOf(p.text("skin", "榉木")));
-    Spinner theme = f.select("主题", new String[] {"暖黄", "淡绿", "浅色", "深色"}, p.number("theme", 0));
-    f.content.addView(ui.button("恢复默认主题", false, () -> theme.setSelection(0)));
-    Spinner size =
-        f.select(
-            "棋盘大小", new String[] {"自适应", "小棋盘", "中棋盘", "大棋盘", "超大棋盘"}, p.number("boardSize", 0));
-    CheckBox hint = f.check("棋步提示箭头", p.flag("hints", true)),
-        sound = f.check("走棋音效", p.flag("sound", true));
-    CheckBox num = f.check("显示线路编号", p.flag("numbers", true)),
-        shadow = f.check("棋子阴影", p.flag("shadow", true));
-    CheckBox status = f.check("显示详细状态栏", p.flag("status", true)),
-        tile = f.check("宽屏平铺棋盘与分析面板", p.flag("tile", false));
-    f.show(
-        () -> {
-          p.set("skin", skins.get(skin.getSelectedItemPosition()));
-          p.set("theme", theme.getSelectedItemPosition());
-          p.set("boardSize", size.getSelectedItemPosition());
-          p.set("hints", hint.isChecked());
-          p.set("sound", sound.isChecked());
-          p.set("numbers", num.isChecked());
-          p.set("shadow", shadow.isChecked());
-          p.set("status", status.isChecked());
-          p.set("tile", tile.isChecked());
+  private void themeGallery(boolean boards) {
+    String category = boards ? "棋盘" : "棋子";
+    String current = ThemeArt.selected(p, boards);
+    List<String> names = ThemeArt.choices(a, boards);
+    GridView grid = new GridView(a);
+    int columns = a.getResources().getConfiguration().screenWidthDp >= 600 ? 3 : 2;
+    int height = boards ? 134 : 94;
+    grid.setNumColumns(columns);
+    grid.setHorizontalSpacing(ui.d(8));
+    grid.setVerticalSpacing(ui.d(8));
+    grid.setPadding(ui.d(13), ui.d(8), ui.d(13), ui.d(8));
+    grid.setClipToPadding(false);
+    BoardView samples = new BoardView(a, p, null);
+    android.util.LruCache<String, android.graphics.Bitmap> previews =
+        new android.util.LruCache<>(12);
+    grid.setAdapter(
+        new BaseAdapter() {
+          public int getCount() {
+            return names.size();
+          }
+
+          public String getItem(int i) {
+            return names.get(i);
+          }
+
+          public long getItemId(int i) {
+            return i;
+          }
+
+          public android.view.View getView(
+              int i, android.view.View recycled, android.view.ViewGroup parent) {
+            LinearLayout card;
+            if (recycled == null) {
+              card = ui.col();
+              card.setLayoutParams(new AbsListView.LayoutParams(-1, ui.d(height)));
+              card.setPadding(ui.d(3), ui.d(3), ui.d(3), 0);
+              ImageView image = new ImageView(a);
+              image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+              card.addView(image, new LinearLayout.LayoutParams(-1, 0, 1));
+              TextView name = ui.label("", 14, Ui.INK);
+              name.setGravity(android.view.Gravity.CENTER);
+              card.addView(name, -1, ui.d(27));
+            } else card = (LinearLayout) recycled;
+            String name = getItem(i);
+            boolean selected = current.equals(name);
+            android.graphics.Bitmap preview = previews.get(name);
+            if (preview == null) {
+              preview = samples.preview(name, boards);
+              previews.put(name, preview);
+            }
+            ((ImageView) card.getChildAt(0)).setImageBitmap(preview);
+            TextView label = (TextView) card.getChildAt(1);
+            label.setText(selected ? "✓  " + name : name);
+            label.setTextColor(selected ? Ui.GREEN : Ui.INK);
+            android.graphics.drawable.GradientDrawable bg =
+                ui.shape(selected ? Ui.ACTIVE : Ui.PAPER, 9);
+            bg.setStroke(ui.d(selected ? 2 : 1), selected ? Ui.GREEN : Ui.LINE);
+            card.setBackground(bg);
+            card.setContentDescription(category + " · " + name + (selected ? "，已选" : ""));
+            return card;
+          }
+        });
+    LinearLayout body = ui.col();
+    int rows = (names.size() + columns - 1) / columns;
+    body.addView(
+        grid,
+        -1,
+        ui.d(
+            Math.min(
+                16 + rows * (height + 8),
+                Math.max(100, (int) (a.getResources().getConfiguration().screenHeightDp * .67)))));
+    AlertDialog dialog =
+        new AlertDialog.Builder(a)
+            .setTitle(category)
+            .setView(body)
+            .setNegativeButton("返回", null)
+            .create();
+    grid.setOnItemClickListener(
+        (parent, view, i, id) -> {
+          p.set(boards ? "boardStyle" : "pieceStyle", names.get(i));
+          dialog.dismiss();
           a.makeLayout();
         });
+    dialog.show();
   }
 
   private void colors() {
-    Ui.Form f = ui.new Form("提示箭头与棋子阴影");
+    Ui.Form f = ui.new Form("箭头配色与棋子阴影");
+    CheckBox hints = f.check("显示棋步提示箭头", p.flag("hints", true));
+    CheckBox shadow = f.check("显示棋子阴影", p.flag("shadow", true));
     String[] keys = {"First", "Reply", "Branch"},
         labels = {"推荐第一着", "推荐应着", "棋谱分支"},
         defaults = {"#367869", "#78577e", "#a14d32"};
@@ -738,6 +774,8 @@ final class Menus {
             p.set("opacity" + keys[i], alphas[i]);
           }
           p.set("arrowNumbers", nums.isChecked());
+          p.set("hints", hints.isChecked());
+          p.set("shadow", shadow.isChecked());
           p.set("shadowAngle", direction);
           p.set("shadowLength", len);
           p.set("shadowSize", rad);
@@ -747,7 +785,7 @@ final class Menus {
 
   private void help() {
     list(
-        "TCHESS 安卓移植版 0.2.1",
+        "TCHESS 安卓移植版 0.2.2",
         new String[] {"手机操作说明", "桌面版使用手册", "原项目及版本更新", "开源许可与权重说明"},
         () ->
             ui.message(

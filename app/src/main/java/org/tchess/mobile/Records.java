@@ -4,11 +4,51 @@ import com.sojourners.chess.manual.*;
 import com.sojourners.chess.model.ManualRecord;
 import java.io.*;
 import java.nio.file.*;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.regex.Pattern;
 
 final class Records {
   static final String[] FORMATS = {"txq", "pgn", "xqf", "cbr"};
   static final int MAX_BYTES = 32 * 1024 * 1024;
+  private static final DateTimeFormatter CLOCK_NAME =
+      DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT);
+  private static final Pattern TIMESTAMP_NAME =
+      Pattern.compile(
+          "\\d{4}-\\d{2}-\\d{2} \\d{2}[:：]\\d{2}[:：]\\d{2}(?: \\(\\d+\\))?(?:\\.[^.]+)?");
+
+  static String displayName(String filename) {
+    return TIMESTAMP_NAME.matcher(filename).matches() ? filename.replace('：', ':') : filename;
+  }
+
+  static String fileBase(String title) {
+    if (TIMESTAMP_NAME.matcher(title).matches()) title = title.replace(':', '：');
+    String safe = title.trim().replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
+    return safe.substring(
+        0, safe.offsetByCodePoints(0, Math.min(56, safe.codePointCount(0, safe.length()))));
+  }
+
+  static String recordTitle(Game game, String source) {
+    String title = game.manual.getName();
+    if (title != null && !title.trim().isEmpty()) return title.trim();
+    int dot = source.lastIndexOf('.');
+    if (dot > 0) return displayName(source.substring(0, dot));
+    if (game.suggestedSaveTime == null)
+      game.suggestedSaveTime = CLOCK_NAME.format(LocalDateTime.now());
+    return game.suggestedSaveTime;
+  }
+
+  /** Serializes on the caller's UI thread without changing the editable match metadata. */
+  static void saveNamed(Game game, String title, String ext, File dest) throws IOException {
+    String original = game.manual.getName();
+    try {
+      if (original == null || original.trim().isEmpty()) game.manual.setName(title);
+      save(game.manual, ext, dest);
+    } finally {
+      game.manual.setName(original);
+    }
+  }
 
   static String extension(String name) {
     int dot = name.lastIndexOf('.');
