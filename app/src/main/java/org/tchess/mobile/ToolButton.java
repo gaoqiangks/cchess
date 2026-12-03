@@ -44,8 +44,6 @@ final class ToolButton extends TextView {
     HELP,
     BRANCH,
     CLOSE,
-    MOVE,
-    ERASE,
     CLEAR,
     CHECK
   }
@@ -331,16 +329,6 @@ final class ToolButton extends TextView {
       case CLOSE:
         line(c, 5, 5, 19, 19);
         line(c, 19, 5, 5, 19);
-        break;
-      case MOVE:
-        line(c, 12, 3, 12, 21);
-        line(c, 3, 12, 21, 12);
-        line(c, 9, 6, 12, 3, 15, 6);
-        line(c, 18, 9, 21, 12, 18, 15);
-        break;
-      case ERASE:
-        line(c, 3, 14, 13, 4, 21, 12, 12, 21, 8, 21, 3, 16, 3, 14);
-        line(c, 8, 10, 16, 17);
         break;
       case CLEAR:
         line(c, 4, 6, 20, 6);

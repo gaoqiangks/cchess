@@ -41,6 +41,7 @@ final class DocumentActions {
   private File staged;
   private String stagedSession = "", stagedTitle = "";
   private long stagedRevision;
+  // Read and updated together on the record writer, including consecutive taps on Save.
   private Game savedStudy;
   private Uri savedStudyFile;
   private String lastAutoId = "";
@@ -549,23 +550,30 @@ final class DocumentActions {
     String base = stagedTitle.isEmpty() ? recordTitle(a.game) : stagedTitle;
     long revision = stagedRevision;
     Game study = a.parentGame == null ? null : a.game;
-    Uri associated = study != null && savedStudy == study ? savedStudyFile : null;
-    if (a.parentGame == null && a.session.id.equals(documentId) && !a.session.uri.isEmpty())
-      associated = Uri.parse(a.session.uri);
-    Uri previous = associated;
+    Uri previous =
+        study == null && a.session.id.equals(documentId) && !a.session.uri.isEmpty()
+            ? Uri.parse(a.session.uri)
+            : null;
     staged = null;
     a.job(
         RecordCatalog.writer,
-        "正在保存棋谱",
+        null,
         () -> {
           try {
             if (inFolder) {
-              Entry entry = saveInFolder(target, a.records.primary(documentId, previous), base, f);
+              Uri associated =
+                  study != null && savedStudy == study
+                      ? savedStudyFile
+                      : a.records.primary(documentId, previous);
+              Entry entry = saveInFolder(target, associated, base, f);
               a.prefs.set("saveTree", target.toString());
               if (!documentId.isEmpty()) a.records.remember(entry.uri, documentId, true);
-              else
+              else {
                 a.records.remember(
                     entry.uri, a.records.bind(entry.uri, UUID.randomUUID().toString()), false);
+                savedStudy = study;
+                savedStudyFile = entry.uri;
+              }
               return entry;
             }
             copyRecord(f, target);
@@ -576,10 +584,6 @@ final class DocumentActions {
           }
         },
         saved -> {
-          if (inFolder && study != null && a.game == study) {
-            savedStudy = study;
-            savedStudyFile = saved.uri;
-          }
           if (a.parentGame == null && a.session.id.equals(documentId) && inFolder) {
             a.session.uri = saved.uri.toString();
             a.session.name = saved.name;

@@ -8,7 +8,7 @@ import java.util.*;
 /** Touch and rendering share the same geometry, including on a flipped board. */
 final class BoardView extends View {
   interface Input {
-    void tap(int square);
+    void tap(int square, boolean doubleTap);
 
     void drag(int from, int to);
 
@@ -32,6 +32,8 @@ final class BoardView extends View {
   private static final Typeface PIECE_FONT = Typeface.create("serif", Typeface.BOLD);
   private float step, left, top;
   private int downSquare = -1;
+  private int lastTapSquare = -1;
+  private long lastTapUp;
   private boolean longPressed;
   private boolean dragging;
   private float downX, downY, fingerX, fingerY;
@@ -41,6 +43,7 @@ final class BoardView extends View {
   private List<Integer> dragTargets = Collections.emptyList();
   private final Runnable hold =
       () -> {
+        lastTapSquare = -1;
         longPressed = true;
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         inputMenu();
@@ -59,6 +62,10 @@ final class BoardView extends View {
 
   private void inputMenu() {
     input.menu();
+  }
+
+  void resetTapGesture() {
+    lastTapSquare = -1;
   }
 
   private void geometry(float width, float height) {
@@ -348,6 +355,7 @@ final class BoardView extends View {
         return true;
       case MotionEvent.ACTION_MOVE:
         if (Math.hypot(fingerX - downX, fingerY - downY) > slop) {
+          lastTapSquare = -1;
           removeCallbacks(hold);
           if (!dragging && !longPressed && downSquare >= 0 && input.draggable(downSquare)) {
             dragging = true;
@@ -363,15 +371,25 @@ final class BoardView extends View {
         dragging = false;
         downSquare = -1;
         if (!longPressed && square >= 0) {
-          if (from >= 0 && square != from && input.draggable(from)) input.drag(from, square);
-          else if (!wasDragging) {
+          if (from >= 0 && square != from && input.draggable(from)) {
+            lastTapSquare = -1;
+            input.drag(from, square);
+          } else if (!wasDragging) {
             performClick();
-            input.tap(square);
+            boolean pieceTap = freePlacement && from == square && position.at(square) != ' ';
+            boolean doubleTap =
+                pieceTap
+                    && square == lastTapSquare
+                    && e.getDownTime() - lastTapUp <= ViewConfiguration.getDoubleTapTimeout();
+            input.tap(square, doubleTap);
+            lastTapSquare = pieceTap && !doubleTap ? square : -1;
+            lastTapUp = e.getEventTime();
           }
         }
         invalidate();
         return true;
       case MotionEvent.ACTION_CANCEL:
+        lastTapSquare = -1;
         removeCallbacks(hold);
         dragging = false;
         downSquare = -1;

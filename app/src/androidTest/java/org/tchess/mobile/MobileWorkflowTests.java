@@ -77,6 +77,10 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
   }
 
   private void tapSquare(int x, int y) throws Exception {
+    tapSquare(x, y, 1);
+  }
+
+  private void tapSquare(int x, int y, int taps) throws Exception {
     float[] xy =
         ui(
             () -> {
@@ -88,12 +92,15 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
                 origin[0] + w / 2f + (x - 4) * step, origin[1] + h / 2f + (y - 4.5f) * step
               };
             });
-    long t = SystemClock.uptimeMillis();
-    for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
-      MotionEvent e = MotionEvent.obtain(t, SystemClock.uptimeMillis(), action, xy[0], xy[1], 0);
-      e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-      getInstrumentation().sendPointerSync(e);
-      e.recycle();
+    for (int i = 0; i < taps; i++) {
+      if (i > 0) SystemClock.sleep(45);
+      long t = SystemClock.uptimeMillis();
+      for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+        MotionEvent e = MotionEvent.obtain(t, SystemClock.uptimeMillis(), action, xy[0], xy[1], 0);
+        e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        getInstrumentation().sendPointerSync(e);
+        e.recycle();
+      }
     }
     getInstrumentation().waitForIdleSync();
   }
@@ -250,7 +257,6 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
           a.board.flipped = false;
           return true;
         });
-    click("移动");
     tapSquare(0, 6);
     tapSquare(0, 5);
     click("红先走");
@@ -429,7 +435,11 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     waitForAnalysis(false);
     assertEquals("h2e2", ui(() -> a.game.history()));
     click("摆子");
+    assertFalse(ui(() -> a.analysis || a.prefs.flag("continuousAnalysis", true)));
     click("取消");
+    assertFalse(ui(() -> a.analysis));
+    assertTrue(ui(() -> a.board.hints.isEmpty()));
+    click("开始或停止持续分析");
     waitForAnalysis(false);
     ui(
         () -> {
@@ -446,6 +456,64 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     click("上一步");
     assertFalse(ui(() -> a.analysis));
     assertTrue(ui(() -> a.board.hints.isEmpty()));
+  }
+
+  public void testEditorGesturesResetAndValidation() throws Exception {
+    initial();
+    click("黑方");
+    click("开始或停止持续分析");
+    waitForAnalysis(true);
+    click("摆子");
+    String start = ui(() -> a.board.position.fen());
+    ui(
+        () -> {
+          View root = a.getWindow().getDecorView();
+          assertNull(text(root, "移动"));
+          assertNull(text(root, "移除"));
+          ViewGroup bar = (ViewGroup) text(root, "初始").getParent();
+          String[] labels = {"初始", "清空", "撤销", "反转", "工具"};
+          assertEquals(labels.length, bar.getChildCount());
+          for (int j = 0; j < labels.length; j++)
+            assertEquals(labels[j], ((TextView) bar.getChildAt(j)).getText().toString());
+          return true;
+        });
+    tapSquare(0, 9);
+    assertEquals(81, (int) ui(() -> a.board.selected));
+    tapSquare(1, 9);
+    assertEquals(' ', (char) ui(() -> a.board.position.at(81)));
+    assertEquals('R', (char) ui(() -> a.board.position.at(82)));
+    click("撤销");
+    assertEquals(start, ui(() -> a.board.position.fen()));
+    tapSquare(0, 9);
+    tapSquare(1, 9, 2);
+    assertEquals('R', (char) ui(() -> a.board.position.at(81)));
+    assertEquals(' ', (char) ui(() -> a.board.position.at(82)));
+    click("撤销");
+    assertEquals(start, ui(() -> a.board.position.fen()));
+    click("摆放黑马");
+    tapSquare(0, 9);
+    assertEquals('n', (char) ui(() -> a.board.position.at(81)));
+    click("撤销");
+    click("反转");
+    tapSquare(8, 0, 2);
+    assertEquals(' ', (char) ui(() -> a.board.position.at(81)));
+    click("反转");
+    click("撤销");
+    click("清空");
+    click("黑先走");
+    String empty = ui(() -> a.board.position.fen());
+    click("完成");
+    assertTrue(ui(() -> a.editing && a.hasWindowFocus()));
+    assertEquals(empty, ui(() -> a.board.position.fen()));
+    assertEquals(start, ui(() -> a.game.pos().fen()));
+    click("初始");
+    assertEquals(Position.START, ui(() -> a.board.position.fen()));
+    click("撤销");
+    assertEquals(empty, ui(() -> a.board.position.fen()));
+    click("初始");
+    click("完成");
+    assertFalse(ui(() -> a.editing || a.analysis));
+    assertEquals(Position.START, ui(() -> a.game.pos().fen()));
   }
 
   public void testRecordNamesUseLocalTimeAndRoundTrip() throws Exception {

@@ -147,27 +147,53 @@ public final class Position {
   }
 
   public String engineProblem() {
-    if (!XiangqiUtils.validateChessBoard(cells)) return "请核对将帅、士象位置和棋子数量";
+    int[] count = new int[PIECES.length()];
+    int[] homePawns = new int[2];
+    int redGeneral = -1, blackGeneral = -1;
     for (int i = 0; i < 90; i++) {
       char p = at(i);
-      int row = i / 9, col = i % 9;
       if (p == ' ') continue;
-      int r = Character.isUpperCase(p) ? 9 - row : row;
-      switch (Character.toLowerCase(p)) {
+      int index = PIECES.indexOf(p);
+      if (index < 0) return "棋盘上有无法识别的棋子";
+      boolean redPiece = Character.isUpperCase(p);
+      int r = redPiece ? 9 - i / 9 : i / 9, col = i % 9;
+      char type = Character.toLowerCase(p);
+      int limit = type == 'k' ? 1 : type == 'p' ? 5 : 2;
+      String name = (redPiece ? "红" : "黑") + XiangqiUtils.map.get(p);
+      if (++count[index] > limit) return name + "最多只能有" + limit + "枚";
+      switch (type) {
         case 'k':
+          if (r > 2 || col < 3 || col > 5) return name + "必须在己方九宫内";
+          if (redPiece) redGeneral = i;
+          else blackGeneral = i;
+          break;
         case 'a':
-          if (r > 2) return "请将双方将帅、士放回各自九宫";
+          if (r > 2 || col < 3 || col > 5 || (r + col) % 2 != 1) return name + "只能放在己方九宫斜线的五个交点上";
           break;
         case 'b':
           if (!(r == 2 && (col == 0 || col == 4 || col == 8)
-              || (r == 0 || r == 4) && (col == 2 || col == 6))) return "请核对象相位置";
+              || (r == 0 || r == 4) && (col == 2 || col == 6))) return name + "不在己方的合法象位上";
           break;
         case 'p':
-          if (r < 3 || r < 5 && col % 2 != 0) return "请核对兵卒位置";
+          if (r < 3) return name + "不能退到初始兵卒线后方";
+          if (r < 5) {
+            if (col % 2 != 0) return "未过河的" + name + "只能在一、三、五、七、九路";
+            int side = redPiece ? 0 : 1;
+            if ((homePawns[side] & (1 << col)) != 0) return "同一路不能有两枚未过河的" + name;
+            homePawns[side] |= 1 << col;
+          }
           break;
       }
     }
-    if (XiangqiUtils.isJiang(cells, !red)) return "非行棋方已被将军，请核对先手和局面";
+    if (redGeneral < 0 && blackGeneral < 0) return "请摆上红帅和黑将";
+    if (redGeneral < 0) return "缺少红帅，请摆上红帅";
+    if (blackGeneral < 0) return "缺少黑将，请摆上黑将";
+    if (redGeneral % 9 == blackGeneral % 9) {
+      int between = blackGeneral + 9;
+      while (between < redGeneral && at(between) == ' ') between += 9;
+      if (between == redGeneral) return "将帅不能在同一路上直接照面";
+    }
+    if (XiangqiUtils.isJiang(cells, !red)) return (red ? "黑将" : "红帅") + "正被将军，请核对行棋方或调整棋子";
     return null;
   }
 }

@@ -48,6 +48,32 @@ public class PortTests extends InstrumentationTestCase {
     assertFalse(Position.parse(p.after("b0c2").fen()).red);
   }
 
+  public void testLegalEditorPositionsAndTerminalGames() {
+    String[] invalid = {
+      "9/9/9/9/9/9/9/9/9/9 w",
+      "3k5/9/9/9/9/9/9/9/9/4KK3 w",
+      "4k4/9/9/9/9/9/9/9/9/4K4 w",
+      "3k5/9/9/9/4K4/9/9/9/9/9 w",
+      "3k5/9/9/9/9/9/9/9/3A5/4K4 w",
+      "3k5/9/9/9/9/4B4/9/9/9/4K4 w",
+      "3k5/9/9/9/9/P8/P8/9/9/4K4 w",
+      "3k5/9/9/9/9/1P7/9/9/9/4K4 w",
+      "3k5/9/9/9/9/9/9/P8/9/4K4 w",
+      "3k5/9/9/9/9/9/9/9/9/RRR1K4 w",
+      "3k5/9/9/9/9/9/4r4/9/9/4K4 b"
+    };
+    for (String fen : invalid) assertNotNull(fen, Position.parse(fen).engineProblem());
+    Position checked = Position.parse("3k5/9/9/9/9/9/4r4/9/9/4K4 w");
+    assertTrue(checked.checked());
+    assertNull(checked.engineProblem());
+    for (String fen :
+        new String[] {"3k5/4R4/3R5/9/9/9/9/9/9/4K4 b", "3k5/4R4/9/9/9/9/9/9/9/4K4 b"}) {
+      Position terminal = Position.parse(fen);
+      assertFalse(fen, terminal.hasMove());
+      assertNull(fen, terminal.engineProblem());
+    }
+  }
+
   Game branched() {
     Game g = new Game(Position.START);
     g.manual.setName("秋日弈局");

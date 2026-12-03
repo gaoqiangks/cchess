@@ -40,7 +40,19 @@ public final class MainActivity extends Activity {
       expandControl,
       playControl;
   private boolean compact, expanded;
-  private final ArrayDeque<Position> editHistory = new ArrayDeque<>();
+
+  private static final class DraftSnapshot {
+    final Position position;
+    final BitSet review;
+
+    DraftSnapshot(char[][] cells, boolean red, BitSet review) {
+      position = new Position(Position.copy(cells), red);
+      this.review = (BitSet) review.clone();
+    }
+  }
+
+  private final ArrayDeque<DraftSnapshot> editHistory = new ArrayDeque<>();
+  private DraftSnapshot beforePieceTap;
   private final Handler main = new Handler(Looper.getMainLooper());
   private final ExecutorService io = Executors.newSingleThreadExecutor(),
       bookWorker = Executors.newSingleThreadExecutor();
@@ -79,7 +91,7 @@ public final class MainActivity extends Activity {
   private char[][] draft;
   private boolean draftRed;
   private BitSet reviewSquares = new BitSet(90);
-  private char brush = '~';
+  private char palettePiece;
   private int editSelected = -1;
   String message = "";
   InstalledEngines.Entry pendingActivation;
@@ -213,28 +225,25 @@ public final class MainActivity extends Activity {
             this,
             prefs,
             new BoardView.Input() {
-              public void tap(int i) {
-                tapBoard(i);
+              public void tap(int i, boolean doubleTap) {
+                if (editing) editTap(i, doubleTap);
+                else tapBoard(i);
               }
 
               public void drag(int from, int to) {
                 if (editing) {
                   if (draft[from / 9][from % 9] == ' ' || from == to) return;
                   rememberDraft();
-                  draft[to / 9][to % 9] = draft[from / 9][from % 9];
-                  draft[from / 9][from % 9] = ' ';
-                  reviewSquares.clear(from);
-                  reviewSquares.clear(to);
-                  editSelected = -1;
-                  drawBoard();
-                  renderEditor();
+                  moveDraftPiece(from, to);
+                  clearDraftSelection();
+                  redrawDraft();
                 } else if (canTouch() && game.pos().at(from) != ' ' && game.pos().legal(from, to))
                   humanMove(Position.move(from, to));
               }
 
               public boolean draggable(int at) {
                 return editing
-                    ? brush == '~' && draft[at / 9][at % 9] != ' '
+                    ? draft[at / 9][at % 9] != ' '
                     : canTouch()
                         && game.pos().at(at) != ' '
                         && Character.isUpperCase(game.pos().at(at)) == game.pos().red;
@@ -340,7 +349,7 @@ public final class MainActivity extends Activity {
           menus.branches();
           return true;
         });
-    ui.tool(bottomTools, EDIT, "摆子", "编辑棋盘局面", () -> enterEditor(game.pos().cells, game.pos().red));
+    ui.tool(bottomTools, EDIT, "摆子", "编辑棋盘局面", this::editCurrentPosition);
     ui.tool(bottomTools, SAVE, "存谱", "保存当前棋谱", () -> files.save(false));
     ui.tool(bottomTools, TURN, "换先", "交换当前局面行棋方", this::changeTurn);
     ui.tool(bottomTools, PHOTO, "识图", "从手机选择棋盘图片", () -> files.pick(DocumentActions.IMAGE))
@@ -761,10 +770,6 @@ public final class MainActivity extends Activity {
   }
 
   void tapBoard(int square) {
-    if (editing) {
-      editTap(square);
-      return;
-    }
     if (!canTouch()) {
       notice("正在由引擎行棋，可在对弈方式中暂停");
       return;
@@ -1293,6 +1298,11 @@ public final class MainActivity extends Activity {
         });
   }
 
+  void editCurrentPosition() {
+    if (analysis) setAnalysis(false);
+    enterEditor(game.pos().cells, game.pos().red);
+  }
+
   void enterEditor(char[][] b, boolean red) {
     enterEditor(b, red, new BitSet(90));
   }
@@ -1304,8 +1314,7 @@ public final class MainActivity extends Activity {
     editing = true;
     draft = Position.copy(b);
     draftRed = red;
-    brush = '~';
-    editSelected = -1;
+    clearDraftSelection();
     makeLayout();
   }
 
@@ -1317,7 +1326,14 @@ public final class MainActivity extends Activity {
   }
 
   void finishEditor() {
-    Game next = new Game(new Position(Position.copy(draft), draftRed).fen());
+    Position position = new Position(draft, draftRed);
+    String issue = position.engineProblem();
+    if (issue != null) {
+      resetEditGesture();
+      notice(issue);
+      return;
+    }
+    Game next = new Game(position.fen());
     if (parentGame != null) {
       game = next;
       editing = false;
@@ -1329,9 +1345,10 @@ public final class MainActivity extends Activity {
   }
 
   private void renderEditor() {
+    resetEditGesture();
     detail.removeAllViews();
     ScrollView scroll = new ScrollView(this);
-    detail.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
+    detail.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     editorArea = ui.col();
     editorArea.setPadding(ui.d(7), ui.d(2), ui.d(7), ui.d(6));
     scroll.addView(editorArea);
@@ -1370,14 +1387,14 @@ public final class MainActivity extends Activity {
         piece.setImageBitmap(board.art.piece(ThemeArt.selected(prefs, false), man));
         piece.setScaleType(ImageView.ScaleType.FIT_CENTER);
         piece.setPadding(ui.d(2), ui.d(1), ui.d(2), ui.d(1));
-        piece.setBackground(ui.shape(brush == man ? Ui.ACTIVE : Color.TRANSPARENT, 7));
-        piece.setSelected(brush == man);
+        piece.setBackground(ui.shape(palettePiece == man ? Ui.ACTIVE : Color.TRANSPARENT, 7));
+        piece.setSelected(palettePiece == man);
         String label = (red ? "红" : "黑") + com.sojourners.chess.util.XiangqiUtils.map.get(man);
         piece.setContentDescription("摆放" + label);
         piece.setTooltipText(label);
         piece.setOnClickListener(
             v -> {
-              brush = man;
+              palettePiece = palettePiece == man ? 0 : man;
               editSelected = -1;
               renderEditor();
               drawBoard();
@@ -1385,101 +1402,117 @@ public final class MainActivity extends Activity {
         row.addView(piece, new LinearLayout.LayoutParams(0, -1, 1));
       }
     }
-    ui.line(editorArea);
-    LinearLayout tools = ui.bar(editorArea, 49);
-    ui.tool(
-            tools,
-            MOVE,
-            "移动",
-            "点选或拖动棋子",
-            () -> {
-              brush = '~';
-              editSelected = -1;
-              drawBoard();
-              renderEditor();
-            })
-        .mark(brush == '~');
-    ui.tool(
-            tools,
-            ERASE,
-            "移除",
-            "点棋子将它移除",
-            () -> {
-              brush = ' ';
-              editSelected = -1;
-              drawBoard();
-              renderEditor();
-            })
-        .mark(brush == ' ');
+    ui.line(detail);
+    LinearLayout tools = ui.bar(detail, 49);
+    tools.setPadding(ui.d(7), 0, ui.d(7), 0);
+    ui.tool(tools, FIRST, "初始", "恢复初始局面", () -> resetDraft(true));
+    ui.tool(tools, CLEAR, "清空", "清空所有棋子", () -> resetDraft(false));
     ui.tool(tools, UNDO, "撤销", "撤销上一次摆局修改", this::undoDraft).available(!editHistory.isEmpty());
-    ui.tool(
-        tools,
-        CLEAR,
-        "清空",
-        "清空所有棋子",
-        () -> {
-          rememberDraft();
-          draft = Position.empty();
-          reviewSquares.clear();
-          editSelected = -1;
-          drawBoard();
-          renderEditor();
-        });
-    ui.tool(tools, FLIP, "翻转", "翻转棋盘视角", this::flip);
+    ui.tool(tools, FLIP, "反转", "反转棋盘视角", this::flip);
     ui.tool(tools, MORE, "工具", "更多摆局工具", this::editorTools);
   }
 
   private void rememberDraft() {
+    rememberDraft(new DraftSnapshot(draft, draftRed, reviewSquares));
+  }
+
+  private void rememberDraft(DraftSnapshot before) {
     if (editHistory.size() == 40) editHistory.removeLast();
-    editHistory.push(new Position(Position.copy(draft), draftRed));
+    editHistory.push(before);
   }
 
   private void undoDraft() {
     if (editHistory.isEmpty()) return;
-    Position last = editHistory.pop();
-    draft = last.cells;
-    draftRed = last.red;
+    DraftSnapshot last = editHistory.pop();
+    draft = last.position.cells;
+    draftRed = last.position.red;
+    reviewSquares = last.review;
+    clearDraftSelection();
+    redrawDraft();
+  }
+
+  private void clearDraftSelection() {
+    palettePiece = 0;
     editSelected = -1;
+    beforePieceTap = null;
+  }
+
+  private void resetEditGesture() {
+    beforePieceTap = null;
+    board.resetTapGesture();
+  }
+
+  private void redrawDraft() {
     drawBoard();
     renderEditor();
   }
 
-  private void editTap(int at) {
-    reviewSquares.clear(at);
-    if (brush == '~') {
-      if (editSelected < 0) {
-        if (draft[at / 9][at % 9] != ' ') editSelected = at;
-      } else {
-        if (editSelected != at) {
-          rememberDraft();
-          draft[at / 9][at % 9] = draft[editSelected / 9][editSelected % 9];
-          draft[editSelected / 9][editSelected % 9] = ' ';
-        }
-        editSelected = -1;
-      }
-    } else if (draft[at / 9][at % 9] != brush) {
-      rememberDraft();
-      draft[at / 9][at % 9] = brush;
+  private void resetDraft(boolean initial) {
+    rememberDraft();
+    draft = initial ? Position.parse(Position.START).cells : Position.empty();
+    if (initial) draftRed = true;
+    reviewSquares.clear();
+    clearDraftSelection();
+    redrawDraft();
+  }
+
+  private void moveDraftPiece(int from, int to) {
+    draft[to / 9][to % 9] = draft[from / 9][from % 9];
+    draft[from / 9][from % 9] = ' ';
+    reviewSquares.clear(from);
+    reviewSquares.clear(to);
+  }
+
+  private void editTap(int at, boolean doubleTap) {
+    if (doubleTap && beforePieceTap != null) {
+      // Both taps act on the original occupant, even if the first tap placed another piece there.
+      DraftSnapshot before = beforePieceTap;
+      if (editHistory.peek() != before) rememberDraft(before);
+      draft = Position.copy(before.position.cells);
+      reviewSquares = (BitSet) before.review.clone();
+      draft[at / 9][at % 9] = ' ';
+      reviewSquares.clear(at);
+      clearDraftSelection();
+      redrawDraft();
+      return;
     }
-    drawBoard();
-    renderEditor();
+    char occupant = draft[at / 9][at % 9];
+    DraftSnapshot before = new DraftSnapshot(draft, draftRed, reviewSquares);
+    if (palettePiece != 0) {
+      if (occupant != palettePiece) {
+        rememberDraft(before);
+        draft[at / 9][at % 9] = palettePiece;
+      }
+      clearDraftSelection();
+    } else if (editSelected >= 0) {
+      if (editSelected != at) {
+        rememberDraft(before);
+        moveDraftPiece(editSelected, at);
+      }
+      clearDraftSelection();
+    } else if (occupant != ' ') editSelected = at;
+    reviewSquares.clear(at);
+    redrawDraft();
+    if (occupant != ' ') beforePieceTap = before;
   }
 
   private void editorTools() {
+    resetEditGesture();
     ui.choose(
         "摆局工具",
         new String[] {"清空棋盘", "恢复初始局面", "左右镜像", "红黑互换", "翻转视角", "重新从图片识别"},
         i -> {
-          if (i < 4) rememberDraft();
-          if (i < 2) reviewSquares.clear();
+          if (i < 2) {
+            resetDraft(i == 1);
+            return;
+          }
           if (i == 2 || i == 3) {
+            rememberDraft();
             BitSet mapped = new BitSet(90);
             for (int q = reviewSquares.nextSetBit(0); q >= 0; q = reviewSquares.nextSetBit(q + 1))
               mapped.set(i == 2 ? q / 9 * 9 + 8 - q % 9 : 89 - q);
             reviewSquares = mapped;
           }
-          if (i == 0) draft = Position.empty();
-          if (i == 1) draft = Position.parse(Position.START).cells;
           if (i == 2)
             for (char[] row : draft)
               for (int x = 0; x < 4; x++) {
@@ -1506,6 +1539,7 @@ public final class MainActivity extends Activity {
   }
 
   void flip() {
+    if (editing) resetEditGesture();
     board.flipped = !board.flipped;
     prefs.set("flip", board.flipped);
     board.invalidate();
@@ -1531,8 +1565,11 @@ public final class MainActivity extends Activity {
     job(io, title, task, ok);
   }
 
-  <T> void job(Executor executor, String title, Callable<T> task, Consumer<T> ok) {
-    ProgressDialog dialog = ProgressDialog.show(this, null, title, true, false);
+  <T> void job(Executor executor, String progressMessage, Callable<T> task, Consumer<T> ok) {
+    ProgressDialog dialog =
+        progressMessage == null
+            ? null
+            : ProgressDialog.show(this, null, progressMessage, true, false);
     executor.execute(
         () -> {
           try {
@@ -1540,7 +1577,7 @@ public final class MainActivity extends Activity {
             main.post(
                 () -> {
                   if (closed) return;
-                  dialog.dismiss();
+                  if (dialog != null) dialog.dismiss();
                   try {
                     ok.accept(value);
                   } catch (Exception e) {
@@ -1551,7 +1588,7 @@ public final class MainActivity extends Activity {
             main.post(
                 () -> {
                   if (!closed) {
-                    dialog.dismiss();
+                    if (dialog != null) dialog.dismiss();
                     error(e);
                   }
                 });

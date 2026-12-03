@@ -94,7 +94,7 @@ final class Menus {
           "从此局面推演"
         },
         () -> a.replace(new Game(Position.START), "", ""),
-        () -> a.enterEditor(a.game.pos().cells, a.game.pos().red),
+        a::editCurrentPosition,
         () -> a.files.pick(DocumentActions.IMAGE),
         a.files::pasteImage,
         a.files::copyImage,
@@ -785,7 +785,7 @@ final class Menus {
 
   private void help() {
     list(
-        "TCHESS 安卓移植版 0.2.2",
+        "TCHESS 安卓移植版 0.2.3",
         new String[] {"手机操作说明", "桌面版使用手册", "原项目及版本更新", "开源许可与权重说明"},
         () ->
             ui.message(
