@@ -1,0 +1,10 @@
+Printed Pieces v1 for the cchess Android port
+
+The offline printed-piece classifier was trained for this project.
+Its model and training program are provided under the GNU General Public
+License version 3, as published in the project's LICENSE.
+
+Training code, image provenance, sampling coordinates and labels:
+https://github.com/gaoqiangks/cchess/tree/v0.2.11/tools/printed_pieces
+
+The source images are credited individually in the annotation manifest.

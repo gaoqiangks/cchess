@@ -85,6 +85,16 @@ public class GalleryCorpusTest extends InstrumentationTestCase {
                         Detector.Recognition read = detector.read(bitmap);
                         r.put("fen", new Position(read.board, true).fen().split(" ")[0]);
                         r.put("review", read.review.toString());
+                        r.put("flipped", read.imageFlipped);
+                        r.put("partial", read.partial);
+                        if (read.alternative != null) {
+                          r.put(
+                              "alternative",
+                              new Position(read.alternative.board, true).fen().split(" ")[0]);
+                          r.put("alternativeFlipped", read.alternative.imageFlipped);
+                          r.put("alternativeReview", read.alternative.review.toString());
+                          r.put("sideBySide", read.sideBySide);
+                        }
                       } catch (Exception e) {
                         r.put("error", e.getMessage() == null ? e.toString() : e.getMessage());
                       } finally {

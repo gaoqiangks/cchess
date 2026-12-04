@@ -15,7 +15,7 @@ final class RotatedPieces implements AutoCloseable {
   private static final int FACE = 112, SIDE = 48, BATCH = 12;
   private static final String MODEL = "ch_PP-OCRv3_rec_infer.onnx";
   private static final String TYPES = "nrcpkab";
-  private static final String[] GLYPHS = {"馬马傌", "車车俥", "炮砲", "卒兵", "將将帥帅", "士仕", "象相"};
+  private static final String[] GLYPHS = {"馬马傌", "車车俥", "炮砲包", "卒兵", "將将帥帅", "士仕", "象相"};
   private final OrtEnvironment env;
   private final OrtSession session;
   private final String input;

@@ -717,8 +717,26 @@ final class DocumentActions {
             if (grant != null) grant.release();
           }
         },
-        result ->
-            a.enterEditor(result.board, a.game.pos().red, result.review, result.imageFlipped));
+        this::chooseDiagram);
+  }
+
+  private void chooseDiagram(Detector.Recognition result) {
+    if (result.alternative == null) {
+      editDiagram(result);
+      return;
+    }
+    String[] labels =
+        result.sideBySide ? new String[] {"左侧棋盘", "右侧棋盘"} : new String[] {"上方棋盘", "下方棋盘"};
+    new android.app.AlertDialog.Builder(a)
+        .setTitle("选择要打开的棋盘")
+        .setItems(labels, (dialog, which) -> editDiagram(which == 0 ? result : result.alternative))
+        .setNegativeButton("取消", null)
+        .show();
+  }
+
+  private void editDiagram(Detector.Recognition result) {
+    a.enterEditor(
+        result.board, a.game.pos().red, result.review, result.imageFlipped, result.partial);
   }
 
   Bitmap bitmap(Uri uri) throws IOException {

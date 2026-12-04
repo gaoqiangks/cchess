@@ -1,0 +1,302 @@
+package org.tchess.mobile;
+
+import ai.onnxruntime.*;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Rect;
+import java.io.File;
+import java.nio.FloatBuffer;
+import java.util.*;
+
+/** Reads historical prints, monochrome diagrams, pictograms and sepia game sprites offline. */
+final class PrintedDiagrams implements AutoCloseable {
+  private static final String MODEL = "printed-pieces-v1.onnx";
+  private static final String SYMBOLS = ".kabrncpKABRNCP";
+  private static final int SIDE = 40, AREA = SIDE * SIDE, CLASSES = 61;
+  private final Context context;
+  private final OrtEnvironment env;
+  private final int threads;
+  private OrtSession session;
+
+  PrintedDiagrams(Context context, OrtEnvironment env, int threads) {
+    this.context = context;
+    this.env = env;
+    this.threads = threads;
+  }
+
+  private OrtSession session() throws Exception {
+    if (session == null) {
+      File model = new File(context.getFilesDir(), MODEL);
+      Detector.unpack(context, "model/" + MODEL, model);
+      try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
+        options.setIntraOpNumThreads(threads);
+        session = env.createSession(model.getPath(), options);
+      }
+    }
+    return session;
+  }
+
+  /** Returns a coarse paper/diagram coverage fraction using the entire image, including margins. */
+  static float paper(Bitmap src) {
+    int paper = 0;
+    for (int y = 0; y < 32; y++)
+      for (int x = 0; x < 32; x++) {
+        int p = src.getPixel((2 * x + 1) * src.getWidth() / 64, (2 * y + 1) * src.getHeight() / 64);
+        int r = p >> 16 & 255, g = p >> 8 & 255, b = p & 255;
+        if (g > 125 && r >= g - 12 && r - g < 85 && g >= b - 15 && g - b < 85) paper++;
+      }
+    return paper / 1024f;
+  }
+
+  Detector.Recognition read(Bitmap src) throws Exception {
+    float paper = paper(src);
+    if (paper < .44f) return null;
+    int w = src.getWidth(), h = src.getHeight();
+    Detector.Recognition whole = region(src, new Rect(0, 0, w, h));
+    if (whole != null) return whole;
+    if (paper < .73f || Math.min(w, h) < 200) return null;
+    boolean horizontal = w >= 1.05f * h, vertical = h >= w * 1.32f;
+    if (!horizontal && !vertical) return null;
+    Rect a = horizontal ? new Rect(0, 0, w / 2, h) : new Rect(0, 0, w, h / 2);
+    Rect b = horizontal ? new Rect(w / 2, 0, w, h) : new Rect(0, h / 2, w, h);
+    Detector.Recognition first = region(src, a), second = region(src, b);
+    if (first == null) return second;
+    if (second != null) {
+      first.alternative = second;
+      first.sideBySide = horizontal;
+    }
+    return first;
+  }
+
+  private Detector.Recognition region(Bitmap src, Rect bounds) throws Exception {
+    PrintedGrid grid = PrintedGrid.fit(src, bounds);
+    if (grid == null || grid.dx / grid.dy < .55f || grid.dx / grid.dy > 2.15f) return null;
+    float[] input = tiles(src, grid);
+    float[] raw = forward(input);
+    // The two armies on woodcuts can have opposite letter orientations. Read in both directions
+    // and balance the pale ink against the local page colour before combining their evidence.
+    if (woodcutEvidence(raw)) {
+      float[] reversed = forward(reverse(input)), normalized = ink(input);
+      float[] enhanced = forward(normalized), back = forward(reverse(normalized));
+      for (int j = 0; j < raw.length; j++)
+        raw[j] = .32f * (raw[j] + reversed[j]) + .18f * (enhanced[j] + back[j]);
+    }
+    return decode(raw);
+  }
+
+  private float[] forward(float[] input) throws Exception {
+    OrtSession ort = session();
+    try (OnnxTensor tensor =
+            OnnxTensor.createTensor(env, FloatBuffer.wrap(input), new long[] {90, 3, SIDE, SIDE});
+        OrtSession.Result result = ort.run(Collections.singletonMap("tiles", tensor))) {
+      FloatBuffer output = ((OnnxTensor) result.get(0)).getFloatBuffer();
+      float[] probabilities = new float[90 * CLASSES];
+      output.get(probabilities);
+      return probabilities;
+    }
+  }
+
+  private static boolean woodcutEvidence(float[] raw) {
+    int pieces = 0, paper = 0;
+    for (int j = 0; j < 90; j++) {
+      int off = j * CLASSES, best = 0;
+      for (int k = 1; k < CLASSES; k++) if (raw[off + k] > raw[off + best]) best = k;
+      if (best > 0 && best <= 15) {
+        paper++;
+        if (best > 1) pieces++;
+      }
+    }
+    return paper >= 25 && pieces >= 2;
+  }
+
+  private static float[] reverse(float[] data) {
+    float[] out = new float[data.length];
+    for (int i = 0; i < data.length; i += AREA)
+      for (int j = 0; j < AREA; j++) out[i + j] = data[i + AREA - 1 - j];
+    return out;
+  }
+
+  private static float[] ink(float[] input) {
+    float[] out = new float[input.length], lum = new float[AREA];
+    for (int i = 0; i < 90; i++) {
+      int off = i * 3 * AREA;
+      System.arraycopy(input, off + AREA, lum, 0, AREA);
+      Arrays.sort(lum);
+      float paper = lum[(int) (.87f * AREA)], dark = lum[(int) (.04f * AREA)];
+      float gain = Math.min(4.2f, Math.max(.6f, (111 / 255f) / Math.max(18 / 255f, paper - dark)));
+      for (int j = 0; j < AREA; j++)
+        out[off + j] =
+            Math.max(0, Math.min(1, (input[off + AREA + j] - paper) * gain + 188 / 255f));
+      System.arraycopy(out, off, out, off + AREA, AREA);
+      System.arraycopy(out, off, out, off + 2 * AREA, AREA);
+    }
+    return out;
+  }
+
+  static Detector.Recognition decode(float[] data) {
+    float[] support = new float[4], mass = new float[4];
+    for (int j = 0; j < 90; j++) {
+      int off = j * CLASSES;
+      float largest = data[off], sum = 0;
+      for (int k = 1; k < CLASSES; k++) largest = Math.max(largest, data[off + k]);
+      for (int k = 0; k < CLASSES; k++) {
+        data[off + k] = (float) Math.exp(data[off + k] - largest);
+        sum += data[off + k];
+      }
+      for (int k = 0; k < CLASSES; k++) data[off + k] /= sum;
+      for (int s = 0; s < 4; s++) {
+        int p = off + 1 + s * 15;
+        float best = 0;
+        mass[s] += data[p];
+        for (int k = 1; k < 15; k++) {
+          best = Math.max(best, data[p + k]);
+          mass[s] += data[p + k];
+        }
+        support[s] += best;
+      }
+    }
+    int style = 0;
+    for (int s = 1; s < 4; s++) if (support[s] > support[style]) style = s;
+    if (mass[style] < 90 * (style == 0 ? .43f : .73f)
+        || support[style] < (style == 0 ? 2.6f : 1.7f)) return null;
+    char[][] board = Position.empty();
+    BitSet review = new BitSet(90);
+    int strong = 0, kings = 0, strongKinds = 0;
+    int[] generals = {-1, -1};
+    boolean gamePrint = style == 0 || style == 3;
+    if (gamePrint) {
+      // A trusted king in one palace identifies the home ranks of both armies.
+      for (int j = 0; j < 90; j++) {
+        if (j % 9 < 3 || j % 9 > 5 || j / 9 > 2 && j / 9 < 7) continue;
+        for (int side = 0; side < 2; side++) {
+          int k = 1 + side * 7, off = 1 + 15 * style + k, prev = generals[side];
+          if (data[j * CLASSES + off] > .60f
+              && (prev < 0 || data[j * CLASSES + off] > data[prev * CLASSES + off]))
+            generals[side] = j;
+        }
+      }
+    }
+    int top = -1;
+    for (int side = 0; side < 2; side++)
+      if (generals[side] >= 0) {
+        int guess = generals[side] / 9 < 3 ? side : 1 - side;
+        if (top >= 0 && top != guess) {
+          top = -1;
+          break;
+        }
+        top = guess;
+      }
+    for (int j = 0; j < 90; j++) {
+      int off = j * CLASSES + 1 + 15 * style, k = 0;
+      for (int t = 1; t < 15; t++) if (data[off + t] > data[off + k]) k = t;
+      float prob = data[off + k];
+      float threshold = .35f;
+      if (gamePrint && k != 0 && prob > threshold && !fits(SYMBOLS.charAt(k), j, top, generals)) {
+        review.set(j);
+        int choice = 0;
+        for (int t = 1; t < 15; t++)
+          if (data[off + t] > data[off + choice] && fits(SYMBOLS.charAt(t), j, top, generals))
+            choice = t;
+        // Use the runner-up only when the image itself also supports that reading.
+        k = choice;
+        prob = data[off + k];
+        threshold = .065f;
+      }
+      if (k != 0 && prob > threshold) {
+        char piece = SYMBOLS.charAt(k);
+        board[j / 9][j % 9] = piece;
+        if (prob >= .78f) {
+          strong++;
+          strongKinds |= 1 << k;
+        }
+        if (Character.toLowerCase(piece) == 'k'
+            && j % 9 >= 3
+            && j % 9 <= 5
+            && (j / 9 < 3 || j / 9 > 6)) kings++;
+      }
+      if (prob < .78f) review.set(j);
+    }
+    // Western lessons can illustrate a tactic without either king. For woodblock prints a
+    // recognisable palace piece is useful evidence against paper texture or a decorative grid.
+    if (strong < 2
+        || style == 0 && kings == 0
+        || strongKinds == (1 << 1)
+        || strongKinds == (1 << 8)) return null;
+    Detector.markDuplicateGenerals(board, review);
+    return Detector.oriented(board, review);
+  }
+
+  private static boolean fits(char piece, int square, int top, int[] generals) {
+    int side = Character.isUpperCase(piece) ? 1 : 0, col = square % 9, row = square / 9;
+    char type = Character.toLowerCase(piece);
+    if (type == 'k'
+        && (col < 3
+            || col > 5
+            || row > 2 && row < 7
+            || generals[side] >= 0 && square != generals[side])) return false;
+    if (top < 0) return true;
+    int home = side == top ? row : 9 - row;
+    switch (type) {
+      case 'k':
+        return home <= 2;
+      case 'a':
+        return home <= 2 && col >= 3 && col <= 5 && (col + home) % 2 == 1;
+      case 'b':
+        return Position.elephantPoint(col, home);
+      case 'p':
+        return home >= 5 || home >= 3 && col % 2 == 0;
+      default:
+        return true;
+    }
+  }
+
+  private static float[] tiles(Bitmap src, PrintedGrid g) {
+    float xmin = Float.MAX_VALUE, xmax = -1, ymin = Float.MAX_VALUE, ymax = -1;
+    for (int i = 0; i < 90; i++) {
+      xmin = Math.min(xmin, g.x[i]);
+      xmax = Math.max(xmax, g.x[i]);
+      ymin = Math.min(ymin, g.y[i]);
+      ymax = Math.max(ymax, g.y[i]);
+    }
+    int left = Math.max(0, (int) Math.floor(xmin - g.dx * .53f) - 1),
+        top = Math.max(0, (int) Math.floor(ymin - g.dy * .53f) - 1);
+    int right = Math.min(src.getWidth(), (int) Math.ceil(xmax + g.dx * .53f) + 2),
+        bottom = Math.min(src.getHeight(), (int) Math.ceil(ymax + g.dy * .53f) + 2);
+    int w = right - left, h = bottom - top;
+    int[] pixels = new int[w * h];
+    src.getPixels(pixels, 0, w, left, top, w, h);
+    float[] result = new float[90 * AREA * 3];
+    for (int j = 0; j < 90; j++)
+      for (int v = 0; v < SIDE; v++) {
+        float y =
+            Math.max(
+                0, Math.min(h - 1, g.y[j] - top + (v / (float) (SIDE - 1) - .5f) * 1.04f * g.dy));
+        int iy = (int) y, y1 = Math.min(h - 1, iy + 1);
+        float fy = y - iy;
+        for (int u = 0; u < SIDE; u++) {
+          float x =
+              Math.max(
+                  0,
+                  Math.min(w - 1, g.x[j] - left + (u / (float) (SIDE - 1) - .5f) * 1.04f * g.dx));
+          int ix = (int) x, x1 = Math.min(w - 1, ix + 1);
+          float fx = x - ix;
+          int ul = pixels[iy * w + ix],
+              ur = pixels[iy * w + x1],
+              ll = pixels[y1 * w + ix],
+              lr = pixels[y1 * w + x1];
+          for (int c = 0; c < 3; c++) {
+            int shift = 16 - c * 8;
+            float a = (ul >> shift & 255) * (1 - fx) + (ur >> shift & 255) * fx,
+                b = (ll >> shift & 255) * (1 - fx) + (lr >> shift & 255) * fx;
+            result[(j * 3 + c) * AREA + v * SIDE + u] = (a * (1 - fy) + b * fy) / 255f;
+          }
+        }
+      }
+    return result;
+  }
+
+  @Override
+  public void close() throws OrtException {
+    if (session != null) session.close();
+  }
+}

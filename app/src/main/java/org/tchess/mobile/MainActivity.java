@@ -381,7 +381,7 @@ public final class MainActivity extends Activity {
   private void renderHeader() {
     if (editing) {
       header.addView(ui.button("取消", false, this::cancelEditor), ui.d(61), ui.d(36));
-      TextView name = ui.title("编辑局面", 18);
+      TextView name = ui.title(partialPhoto ? "识出部分棋子 · 请核对" : "编辑局面", 18);
       name.setGravity(Gravity.CENTER);
       header.addView(name, new LinearLayout.LayoutParams(0, -1, 1));
       header.addView(ui.button("完成", true, this::finishEditor), ui.d(63), ui.d(36));
@@ -1304,7 +1304,14 @@ public final class MainActivity extends Activity {
     enterEditor(b, red, new BitSet(90), null);
   }
 
+  private boolean partialPhoto;
+
   void enterEditor(char[][] b, boolean red, BitSet review, Boolean imageFlipped) {
+    enterEditor(b, red, review, imageFlipped, false);
+  }
+
+  void enterEditor(char[][] b, boolean red, BitSet review, Boolean imageFlipped, boolean partial) {
+    partialPhoto = partial;
     pausePlay();
     reviewSquares = review;
     imageViewFlipped = imageFlipped;

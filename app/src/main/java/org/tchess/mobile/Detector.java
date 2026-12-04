@@ -17,6 +17,7 @@ final class Detector implements AutoCloseable {
   private final Context context;
   private final int threads;
   private RotatedPieces rotatedPieces;
+  private final PrintedDiagrams printedDiagrams;
 
   Detector(Context ctx) throws Exception {
     this(ctx, Math.min(3, Runtime.getRuntime().availableProcessors()));
@@ -28,6 +29,7 @@ final class Detector implements AutoCloseable {
     File model = new File(ctx.getFilesDir(), "yolov11-v2.onnx");
     unpack(ctx, "model/yolov11.onnx", model);
     env = OrtEnvironment.getEnvironment();
+    printedDiagrams = new PrintedDiagrams(context, env, threads);
     try (OrtSession.SessionOptions opts = new OrtSession.SessionOptions()) {
       opts.setIntraOpNumThreads(intraOpThreads);
       session = env.createSession(model.getPath(), opts);
@@ -144,6 +146,9 @@ final class Detector implements AutoCloseable {
     final char[][] board;
     final BitSet review;
     final boolean imageFlipped;
+    Recognition alternative;
+    boolean sideBySide;
+    boolean partial;
 
     Recognition(char[][] board, BitSet review, boolean imageFlipped) {
       this.board = board;
@@ -157,7 +162,280 @@ final class Detector implements AutoCloseable {
   }
 
   Recognition read(Bitmap image) throws Exception {
+    Recognition printed = printedDiagrams.read(image);
+    if (printed != null) return printed;
     List<Box> full = detect(image);
+    IllegalArgumentException missing = null;
+    Recognition initial = null;
+    try {
+      initial = standard(image, full);
+    } catch (IllegalArgumentException e) {
+      missing = e;
+    }
+    if (initial != null && oppositePalaces(initial.board)) return initial;
+    if (missing != null && missing.getMessage() != null && missing.getMessage().contains("多个棋盘"))
+      throw missing;
+    float aspect = (float) image.getWidth() / image.getHeight();
+    if (aspect > .57f && aspect < 2.65f && !full.isEmpty() && PhotoPlanes.textured(image)) {
+      Recognition photo = photograph(image, full, initial);
+      if (photo != null) return photo;
+    }
+    if (initial != null) return initial;
+    throw missing;
+  }
+
+  private static boolean oppositePalaces(char[][] p) {
+    int red = -1, black = -1;
+    for (int i = 0; i < 90; i++) {
+      char c = p[i / 9][i % 9];
+      if (c != 'k' && c != 'K') continue;
+      if (i % 9 < 3 || i % 9 > 5 || i / 9 > 2 && i / 9 < 7) return false;
+      if (c == 'K') {
+        if (red >= 0) return false;
+        red = i;
+      } else {
+        if (black >= 0) return false;
+        black = i;
+      }
+    }
+    return red >= 0 && black >= 0 && Math.abs(red / 9 - black / 9) >= 5;
+  }
+
+  private Recognition photograph(Bitmap image, List<Box> full, Recognition previous)
+      throws Exception {
+    int previousCount = 0;
+    if (previous != null)
+      for (char[] row : previous.board) for (char p : row) if (p != ' ') previousCount++;
+    int viable = 0;
+    for (Box b : full) if (b.score > .50f && b.piece != '0') viable++;
+    if (viable < 2 && findBoard(full, null) == null) return null;
+    if (previousCount >= 17) {
+      Recognition paired = readBothEnds(image, full, previous);
+      if (paired != null) return paired;
+    }
+    List<float[]> planes = new ArrayList<>();
+    planes.add(null);
+    planes.addAll(PhotoPlanes.find(image));
+    Bitmap bestBitmap = null, discsBitmap = null;
+    List<Box> bestBoxes = null, discHints = null;
+    float best = 0, discScore = 0;
+    int bestAngle = 0, discAngle = 0;
+    try {
+      for (float[] plane : planes) {
+        Bitmap flat = plane == null ? image : PhotoPlanes.flatten(image, plane);
+        if (flat == null) continue;
+        try {
+          for (int angle : new int[] {0, 90, -90, 180}) {
+            Matrix m = new Matrix();
+            m.postRotate(angle);
+            Bitmap rotated =
+                angle == 0
+                    ? flat
+                    : Bitmap.createBitmap(flat, 0, 0, flat.getWidth(), flat.getHeight(), m, true);
+            try {
+              List<Box> boxes = plane == null && angle == 0 ? full : detect(rotated);
+              Box b = findBoard(boxes, null);
+              if (b == null || b.score < .91f) continue;
+              Box[] squares = squares(boxes, b);
+              int count = 0;
+              float sum = 0;
+              char[][] cells = Position.empty();
+              for (int i = 0; i < 90; i++)
+                if (squares[i] != null && squares[i].score > .54f) {
+                  count++;
+                  cells[i / 9][i % 9] = squares[i].piece;
+                  sum += squares[i].score;
+                }
+              float realScore = sum * Math.min(1, Math.min(b.w / 8, b.h / 9) / 20);
+              if (count >= 5 && realScore > discScore) {
+                if (discsBitmap != null) discsBitmap.recycle();
+                discsBitmap = rotated.copy(Bitmap.Config.ARGB_8888, false);
+                discHints = boxes;
+                discScore = realScore;
+                discAngle = angle;
+              }
+              if (count < Math.max(6, previousCount - 1) || !oppositePalaces(cells) || sum <= best)
+                continue;
+              if (bestBitmap != null) bestBitmap.recycle();
+              bestBitmap = rotated.copy(Bitmap.Config.ARGB_8888, false);
+              bestBoxes = boxes;
+              best = sum;
+              bestAngle = angle;
+            } finally {
+              if (rotated != flat) rotated.recycle();
+            }
+          }
+        } finally {
+          if (flat != image) flat.recycle();
+        }
+      }
+      if (discsBitmap != null) {
+        Box b = findBoard(discHints, null);
+        if (discScore >= 15 && (discAngle != 0 || previous == null)) {
+          Recognition paired = readBothEnds(discsBitmap, discHints, null);
+          if (paired != null) return originalView(paired, discAngle);
+        }
+        Box[] disks = PhysicalDiagram.locate(discsBitmap, b, discHints);
+        int count = 0;
+        if (disks != null) for (Box disk : disks) if (disk != null) count++;
+        if (count >= Math.max(5, previousCount - 1)) {
+          if (rotatedPieces == null) rotatedPieces = new RotatedPieces(context, env, threads);
+          BitSet review = PhysicalDiagram.covered(discsBitmap, b, disks);
+          char[][] pieces = rotatedPieces.read(discsBitmap, disks, review);
+          if (pieces != null) return originalView(oriented(pieces, review), discAngle);
+        }
+      }
+      if (bestBitmap != null) {
+        try {
+          Recognition r = standard(bestBitmap, bestBoxes);
+          if (oppositePalaces(r.board)) return originalView(r, bestAngle);
+        } catch (IllegalArgumentException ignored) {
+          /* No sufficiently supported rectified position. */
+        }
+      }
+      if (discsBitmap != null) {
+        Recognition partial = partialPhoto(discsBitmap, discHints);
+        if (partial != null) {
+          Recognition view = originalView(partial, discAngle);
+          view.partial = true;
+          return view;
+        }
+      }
+      return null;
+    } finally {
+      if (bestBitmap != null) bestBitmap.recycle();
+      if (discsBitmap != null) discsBitmap.recycle();
+    }
+  }
+
+  private static Recognition originalView(Recognition r, int angle) {
+    return angle == 180 ? new Recognition(r.board, r.review, !r.imageFlipped) : r;
+  }
+
+  // On physical sets the opposing player may face their own characters towards them. Recognise
+  // the board from each end and compare actual pieces on the same photographed intersections.
+  private Recognition readBothEnds(Bitmap image, List<Box> full, Recognition initial)
+      throws Exception {
+    Box first = findBoard(full, null);
+    if (first == null || first.score < .94f) return null;
+    Matrix m = new Matrix();
+    m.setRotate(180);
+    Bitmap back = Bitmap.createBitmap(image, 0, 0, image.getWidth(), image.getHeight(), m, true);
+    try {
+      List<Box> backward = detect(back);
+      Box other = findBoard(backward, null);
+      if (other == null
+          || other.score < .94f
+          || Math.abs(first.cx + other.cx - image.getWidth()) > first.w * .045f
+          || Math.abs(first.cy + other.cy - image.getHeight()) > first.h * .042f
+          || Math.abs(first.w - other.w) > first.w * .083f
+          || Math.abs(first.h - other.h) > first.h * .078f) return null;
+      Recognition front = initial == null ? standard(image, full) : initial,
+          reverse = standard(back, backward);
+      char[][] joined = Position.empty();
+      BitSet review = new BitSet(90);
+      int shared = 0, occupied = 0;
+      for (int i = 0; i < 90; i++) {
+        int a = front.imageFlipped ? 89 - i : i, b = reverse.imageFlipped ? i : 89 - i;
+        char u = front.board[a / 9][a % 9], v = reverse.board[b / 9][b % 9];
+        if (u != ' ' && v != ' ') shared++;
+        if (u != ' ' || v != ' ') occupied++;
+        joined[i / 9][i % 9] = i >= 45 ? u : v;
+        if (u != v || (i >= 45 ? front.review.get(a) : reverse.review.get(b))) review.set(i);
+      }
+      if (occupied < 17 || shared < occupied * .70f || !oppositePalaces(joined)) return null;
+      Recognition result = oriented(joined, review);
+      int score = homeEvidence(result.board);
+      return score >= 14
+              && score >= 2 + Math.max(homeEvidence(front.board), homeEvidence(reverse.board))
+          ? result
+          : null;
+    } catch (IllegalArgumentException e) {
+      return null;
+    } finally {
+      back.recycle();
+    }
+  }
+
+  private static int homeEvidence(char[][] position) {
+    int[] counts = new int[14];
+    int score = 0, red = 0, black = 0;
+    for (int i = 0; i < 90; i++) {
+      char p = position[i / 9][i % 9];
+      if (p == ' ') continue;
+      boolean own = Character.isUpperCase(p);
+      int rank = own ? 9 - i / 9 : i / 9, x = i % 9;
+      if (rank < 5) {
+        if (own) red++;
+        else black++;
+      }
+      char k = Character.toLowerCase(p);
+      int count = ++counts[LABELS.indexOf(p)];
+      if (count > (k == 'p' ? 5 : k == 'k' ? 1 : 2)
+          || k == 'k' && (x < 3 || x > 5 || rank > 2)
+          || k == 'a' && (rank > 2 || x < 3 || x > 5 || (rank + x) % 2 != 1)
+          || k == 'b' && !Position.elephantPoint(x, rank)
+          || k == 'p' && (rank < 3 || rank < 5 && x % 2 != 0)) score -= 2;
+      else score += rank < 5 ? 1 : 0;
+    }
+    return Math.min(red, black) < 6 ? 0 : score;
+  }
+
+  private Recognition partialPhoto(Bitmap image, List<Box> coarse) throws Exception {
+    Box board = findBoard(coarse, null);
+    if (board == null || board.score < .95f) return null;
+    Rect region =
+        new Rect(
+            Math.max(0, (int) (board.cx - .58f * board.w)),
+            Math.max(0, (int) (board.cy - .58f * board.h)),
+            Math.min(image.getWidth(), (int) Math.ceil(board.cx + .58f * board.w)),
+            Math.min(image.getHeight(), (int) Math.ceil(board.cy + .58f * board.h)));
+    if (region.width() < 90 || region.height() < 90) return null;
+    List<Box> fine = detect(image, region);
+    Box refined = findBoard(fine, board);
+    if (refined == null || refined.score < .93f) return null;
+    refined = alignGrid(refined, fine);
+    Box[] a = squares(coarse, refined), b = squares(fine, refined);
+    char[][] position = Position.empty();
+    BitSet review = new BitSet(90), files = new BitSet(9), ranks = new BitSet(10);
+    int reds = 0, blacks = 0, generals = 0, types = 0;
+    for (int i = 0; i < 90; i++) {
+      if (a[i] == null && b[i] == null) continue;
+      if (a[i] == null
+          || b[i] == null
+          || a[i].piece != b[i].piece
+          || Math.min(a[i].score, b[i].score) < .63f) {
+        review.set(i);
+        continue;
+      }
+      char p = a[i].piece;
+      if (Character.toLowerCase(p) == 'k') {
+        if (i % 9 < 3 || i % 9 > 5 || i / 9 > 2 && i / 9 < 7) {
+          review.set(i);
+          continue;
+        }
+        generals++;
+      }
+      if (Character.isUpperCase(p)) reds++;
+      else blacks++;
+      position[i / 9][i % 9] = p;
+      types |= 1 << "rnbakcp".indexOf(Character.toLowerCase(p));
+      files.set(i % 9);
+      ranks.set(i / 9);
+      if (Math.min(a[i].score, b[i].score) < .84f) review.set(i);
+    }
+    if (reds < 2
+        || blacks < 2
+        || reds + blacks < (generals == 0 ? 11 : 7)
+        || generals > 2
+        || Integer.bitCount(types) < 4
+        || files.cardinality() < 4
+        || ranks.cardinality() < 4) return null;
+    markDuplicateGenerals(position, review);
+    return oriented(position, review);
+  }
+
+  private Recognition standard(Bitmap image, List<Box> full) throws Exception {
     Box first = findBoard(full, null);
     if (first == null) {
       List<Box> inset = findInset(image);
@@ -251,14 +529,7 @@ final class Detector implements AutoCloseable {
           throw new IllegalArgumentException("没有找到可辨认的象棋局面，请选择含完整棋盘的清晰图片");
       }
       markDuplicateGenerals(position, review);
-      String layout = com.sojourners.chess.board.ChessBoard.fenCode(position, null);
-      if (com.sojourners.chess.util.XiangqiUtils.isReverse(layout)) {
-        BitSet rotated = new BitSet(90);
-        for (int i = review.nextSetBit(0); i >= 0; i = review.nextSetBit(i + 1))
-          rotated.set(89 - i);
-        return new Recognition(Position.rotate(position), rotated, true);
-      }
-      return new Recognition(position, review, false);
+      return oriented(position, review);
     } finally {
       if (clean != null) clean.recycle();
       crop.recycle();
@@ -268,6 +539,16 @@ final class Detector implements AutoCloseable {
   private static Box transform(Box q, int l, int t, float sx, float sy) {
     return new Box(
         q.piece, (q.cx - l) * sx, (q.cy - t) * sy, q.w * sx, q.h * sy, q.score, q.knightScore);
+  }
+
+  static Recognition oriented(char[][] position, BitSet review) {
+    String layout = com.sojourners.chess.board.ChessBoard.fenCode(position, null);
+    if (com.sojourners.chess.util.XiangqiUtils.isReverse(layout)) {
+      BitSet rotated = new BitSet(90);
+      for (int i = review.nextSetBit(0); i >= 0; i = review.nextSetBit(i + 1)) rotated.set(89 - i);
+      return new Recognition(Position.rotate(position), rotated, true);
+    }
+    return new Recognition(position, review, false);
   }
 
   static void markDuplicateGenerals(char[][] board, BitSet review) {
@@ -688,7 +969,11 @@ final class Detector implements AutoCloseable {
   @Override
   public void close() throws OrtException {
     try {
-      if (rotatedPieces != null) rotatedPieces.close();
+      try {
+        printedDiagrams.close();
+      } finally {
+        if (rotatedPieces != null) rotatedPieces.close();
+      }
     } finally {
       session.close();
     }
