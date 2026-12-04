@@ -835,6 +835,36 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     throw new AssertionError("未在当前窗口找到：" + label);
   }
 
+  public void testBookCorrectionCanBeSelectedWithoutReplacingEitherPrintedBoard() throws Exception {
+    initial();
+    String print = "3baka2/5P3/b8/9/9/9/9/9/3K5/7C1";
+    String correction = "3akab2/5P3/b8/9/9/9/9/9/3K5/7C1";
+    String right = "4kab2/4a4/4b4/4P4/9/9/9/9/3K5/7C1";
+    Detector.Recognition spread = new Detector.Recognition(
+        Position.parse(print).cells, new java.util.BitSet(), false);
+    spread.bookCorrection = new Detector.Recognition(
+        Position.parse(correction).cells, new java.util.BitSet(), false);
+    spread.alternative = new Detector.Recognition(
+        Position.parse(right).cells, new java.util.BitSet(), false);
+    spread.sideBySide = true;
+
+    ui(() -> { a.files.chooseDiagram(spread); return true; });
+    assertTrue(dialogText("左侧棋盘").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    assertTrue(dialogText("查看原印棋盘").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    waitFor(() -> a.findViewById(android.R.id.content).findViewWithTag("recognition-draft") != null);
+    click("手动补子");
+    waitFor(() -> a.editing && a.board.position.fen().startsWith(print + " "));
+
+    ui(() -> { a.files.chooseDiagram(spread); return true; });
+    assertTrue(dialogText("左侧棋盘").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    assertTrue(dialogText("采用书中勘误").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    waitFor(() -> a.board.position.fen().startsWith(correction + " "));
+
+    ui(() -> { a.files.chooseDiagram(spread); return true; });
+    assertTrue(dialogText("右侧棋盘").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    waitFor(() -> a.board.position.fen().startsWith(right + " "));
+  }
+
   public void testMyRecordsCanCloseWhileStorageIsBusy() throws Exception {
     initial();
     File sample = File.createTempFile("棋谱列表验证-", ".txq", a.session.library);

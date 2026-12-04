@@ -18,6 +18,7 @@ final class PrintedDiagrams implements AutoCloseable {
   private final int threads;
   private final EngravedGlyphs engraved;
   private final DiagramGlyphs diagramGlyphs;
+  private final AncientBookBoards book;
   private OrtSession session;
 
   PrintedDiagrams(Context context, OrtEnvironment env, int threads) {
@@ -26,6 +27,7 @@ final class PrintedDiagrams implements AutoCloseable {
     this.threads = threads;
     this.engraved = new EngravedGlyphs(context, env, threads);
     this.diagramGlyphs = new DiagramGlyphs(context, env, threads);
+    this.book = new AncientBookBoards(context, env, threads);
   }
 
   private OrtSession session() throws Exception {
@@ -64,12 +66,34 @@ final class PrintedDiagrams implements AutoCloseable {
     Rect a = horizontal ? new Rect(0, 0, w / 2, h) : new Rect(0, 0, w, h / 2);
     Rect b = horizontal ? new Rect(w / 2, 0, w, h) : new Rect(0, h / 2, w, h);
     Detector.Recognition first = region(src, a), second = region(src, b);
+    if (horizontal && a.height() > 1.4f * a.width()
+        && (first == null || second == null) && AncientBookBoards.warmPaper(src)) {
+      // Commentary and page frames above a woodblock can dominate the full-page projections.
+      // Search the illustration area in each missing leaf before returning a one-board result.
+      if (first == null) first = illustratedLeaf(src, a, second != null);
+      if (second == null) second = illustratedLeaf(src, b, first != null);
+    }
     if (first == null) return second;
     if (second != null) {
       first.alternative = second;
       first.sideBySide = horizontal;
     }
     return first;
+  }
+
+  private Detector.Recognition illustratedLeaf(Bitmap src, Rect leaf, boolean paired)
+      throws Exception {
+    if (paired) {
+      Rect illustration = new Rect(leaf.left, leaf.top + Math.round(.45f * leaf.height()),
+          leaf.right, leaf.bottom);
+      PrintedGrid grid = PrintedGrid.fit(src, illustration);
+      if (grid != null) {
+        Detector.Recognition read = book.readPanel(src, grid);
+        if (read != null) return read;
+      }
+    }
+    return region(src, new Rect(leaf.left, leaf.top + Math.round(.4f * leaf.height()),
+        leaf.right, leaf.bottom));
   }
 
   private Detector.Recognition region(Bitmap src, Rect bounds) throws Exception {
@@ -89,11 +113,9 @@ final class PrintedDiagrams implements AutoCloseable {
     Detector.Recognition base = decode(raw);
     Detector.Recognition diagram = diagramGlyphs.read(tiles(src, grid.regularDiagram()), base);
     if (diagram == null) diagram = diagramGlyphs.read(input, base);
-    if (diagram != null) return diagram;
-    if (base != null && woodcut) {
-      return engraved.refine(src, grid, base, input);
-    }
-    return base;
+    if (diagram != null) base = diagram;
+    else if (base != null && woodcut) base = engraved.refine(src, grid, base, input);
+    return book.refine(src, grid, base);
   }
 
   private float[] forward(float[] input) throws Exception {
@@ -322,7 +344,11 @@ final class PrintedDiagrams implements AutoCloseable {
       try {
         engraved.close();
       } finally {
-        diagramGlyphs.close();
+        try {
+          diagramGlyphs.close();
+        } finally {
+          book.close();
+        }
       }
     }
   }

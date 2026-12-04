@@ -126,6 +126,12 @@ public class GalleryCorpusTest extends InstrumentationTestCase {
 
   private static void record(JSONObject row, Detector.Recognition board, boolean second)
       throws Exception {
+    if (board.bookCorrection != null) {
+      Detector.Recognition correction = board.bookCorrection;
+      if (!correction.playable()) throw new AssertionError("勘误棋局须通过棋规检查");
+      Position amended = new Position(correction.board, correction.redToMove(true));
+      row.put(second ? "alternativeBookCorrection" : "bookCorrection", amended.fen().split(" ")[0]);
+    }
     Position pos = new Position(board.board, board.redToMove(true));
     String reason = board.problem();
     if (board.playable() && pos.engineProblem() != null) throw new AssertionError("非法识图结果");

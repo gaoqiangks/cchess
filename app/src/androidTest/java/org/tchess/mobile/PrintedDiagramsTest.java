@@ -44,6 +44,12 @@ public class PrintedDiagramsTest extends InstrumentationTestCase {
         assertEquals(40f + 49 * (i % 9), grid.x[i], 4f);
         assertEquals((float) ys[i / 9], grid.y[i], 4f);
       }
+      assertSame(grid, grid.alignBookRiver(im));
+      // Simulate the fit starting at a horizontal page frame one rank before the board.
+      for (int i = 0; i < 45; i++) grid.y[i] -= 49;
+      PrintedGrid repaired = grid.alignBookRiver(im);
+      assertNotSame(grid, repaired);
+      for (int i = 0; i < 90; i++) assertEquals((float) ys[i / 9], repaired.y[i], 4f);
     } finally {
       im.recycle();
     }

@@ -1,0 +1,9 @@
+Book Glyphs v1 for the cchess Android port
+
+This project trained a local piece classifier from reviewed intersections
+in the Xinjiang Library scan of the 1632 edition of 橘中秘. The model
+and training code are provided under the GNU General Public License,
+version 3.
+
+Training source, scan attribution and annotations:
+https://github.com/gaoqiangks/cchess/tree/main/tools/book_glyphs

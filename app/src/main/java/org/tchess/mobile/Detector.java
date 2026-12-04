@@ -19,6 +19,7 @@ final class Detector implements AutoCloseable {
   private RotatedPieces rotatedPieces;
   private final PrintedDiagrams printedDiagrams;
   private final PhotographReader photographed;
+  private final PhotoBoardRecovery photoRecovery;
   private final RakuXqPhotoReader rakuPhotograph;
 
   Detector(Context ctx) throws Exception {
@@ -33,6 +34,7 @@ final class Detector implements AutoCloseable {
     env = OrtEnvironment.getEnvironment();
     printedDiagrams = new PrintedDiagrams(context, env, threads);
     photographed = new PhotographReader(context, env, threads);
+    photoRecovery = new PhotoBoardRecovery(context, env, threads);
     rakuPhotograph = hasRakuPhotoWeights() ? new RakuXqPhotoReader(context, env, threads) : null;
     try (OrtSession.SessionOptions opts = new OrtSession.SessionOptions()) {
       opts.setIntraOpNumThreads(intraOpThreads);
@@ -171,6 +173,7 @@ final class Detector implements AutoCloseable {
     final boolean imageFlipped;
     final int legalTurns;
     Recognition alternative;
+    Recognition bookCorrection;
     boolean sideBySide;
     boolean partial;
 
@@ -219,6 +222,8 @@ final class Detector implements AutoCloseable {
   }
 
   Recognition readForEditor(Bitmap image) throws Exception {
+    Recognition recovered = photoRecovery.read(image);
+    if (recovered != null) return recovered;
     Recognition printed = printedDiagrams.read(image);
     if (printed != null) return crossCheckDigitalDiagram(image, printed);
     List<Box> full = detect(image);
@@ -1183,7 +1188,11 @@ final class Detector implements AutoCloseable {
           try {
             photographed.close();
           } finally {
-            if (rakuPhotograph != null) rakuPhotograph.close();
+            try {
+              if (rakuPhotograph != null) rakuPhotograph.close();
+            } finally {
+              photoRecovery.close();
+            }
           }
         }
       } finally {

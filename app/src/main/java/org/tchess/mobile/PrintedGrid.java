@@ -95,6 +95,71 @@ final class PrintedGrid {
     this.lineContrast = contrast;
   }
 
+  /** A page frame above or below a woodcut can be mistaken for its outermost rank. */
+  PrintedGrid alignBookRiver(Bitmap src) {
+    if (y[49] - y[40] < 1.82f * dy) return this;
+    float top = bookPalace(src, 0), bottom = bookPalace(src, 7);
+    // Shift only the unsupported half. The other half must already contain an inked palace.
+    boolean upper = top < bottom;
+    if (Math.max(top, bottom) < 14) return this;
+    // At the full page's sampling resolution thin diagonals may be only one pixel wide.
+    // Repeat the ruling fit at board scale, then verify the two palace crosses independently.
+    int left = src.getWidth(), right = 0, firstRank = src.getHeight(), lastRank = 0;
+    for (int i = 0; i < 90; i++) {
+      left = Math.min(left, Math.round(x[i] - .7f * dx));
+      right = Math.max(right, Math.round(x[i] + .7f * dx));
+      firstRank = Math.min(firstRank, Math.round(y[i] - .7f * dy));
+      lastRank = Math.max(lastRank, Math.round(y[i] + .7f * dy));
+    }
+    Rect board = new Rect(Math.max(0, left), Math.max(0, firstRank),
+        Math.min(src.getWidth(), right), Math.min(src.getHeight(), lastRank));
+    PrintedGrid refit = fit(src, board);
+    if (refit != null && refit.y[49] - refit.y[40] < 1.75f * refit.dy
+        && refit.bookPalace(src, upper ? 7 : 0) >= 12
+        && refit.bookPalace(src, upper ? 0 : 7) >= Math.max(10, 1.7f * Math.min(top, bottom)))
+      return refit;
+    PrintedGrid shifted = new PrintedGrid(dx, dy, lineContrast);
+    int first = upper ? 0 : 5, delta = upper ? 1 : -1;
+    for (int sq = 0; sq < 90; sq++) {
+      int row = sq / 9, file = sq % 9;
+      int source = row < first || row > first + 4 ? row : row + delta;
+      if (row == (upper ? 4 : 5)) {
+        int far = (upper ? 0 : 9) * 9 + file;
+        shifted.x[sq] = x[sq] + (x[sq] - x[far]) / 4;
+        shifted.y[sq] = y[sq] + (y[sq] - y[far]) / 4;
+      } else {
+        shifted.x[sq] = x[source * 9 + file];
+        shifted.y[sq] = y[source * 9 + file];
+      }
+    }
+    float improved = shifted.bookPalace(src, upper ? 0 : 7);
+    if (improved < Math.max(13, 2 * Math.min(top, bottom) + 4)) return this;
+    return shifted;
+  }
+
+  private float bookPalace(Bitmap src, int rank) {
+    float weakest = Float.MAX_VALUE;
+    for (int file : new int[] {3, 5}) {
+      int a = rank * 9 + file, b = (rank + 2) * 9 + 8 - file;
+      float strongest = 0;
+      for (int offset = -3; offset <= 3; offset++) {
+        float contrast = 0;
+        for (int j = 0; j < 20; j++) {
+          float t = (j < 10 ? .14f : .61f) + (j % 10) * .25f / 9;
+          float cx = x[a] + (x[b] - x[a]) * t + offset * .045f * dx;
+          int cy = Math.round(y[a] + (y[b] - y[a]) * t);
+          int left = Math.round(cx - .105f * dx), right = Math.round(cx + .105f * dx);
+          if (cy < 0 || cy >= src.getHeight() || left < 0 || right >= src.getWidth()) continue;
+          int sides = (src.getPixel(left, cy) >> 8 & 255) + (src.getPixel(right, cy) >> 8 & 255);
+          contrast += Math.max(0, sides * .5f - (src.getPixel(Math.round(cx), cy) >> 8 & 255));
+        }
+        strongest = Math.max(strongest, contrast / 20);
+      }
+      weakest = Math.min(weakest, strongest);
+    }
+    return weakest;
+  }
+
   private static float median(float[] a) {
     Arrays.sort(a);
     return (a[(a.length - 1) / 2] + a[a.length / 2]) * .5f;

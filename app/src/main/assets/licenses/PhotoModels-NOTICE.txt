@@ -6,3 +6,9 @@ Training programs, image source links, hashes, board corners and annotations:
 https://github.com/gaoqiangks/cchess/tree/v0.2.12/tools/photograph
 
 The source photographs belong to their respective creators.
+
+TCHESS 0.2.17 also includes photo-dense-grid-v1.onnx and
+photo-local-glyphs-v1.onnx, built for this project from its annotated
+photographs. The model source and reviewed cell labels are available at
+https://github.com/gaoqiangks/cchess/tree/main/tools/photograph/recovery
+under the same project license.

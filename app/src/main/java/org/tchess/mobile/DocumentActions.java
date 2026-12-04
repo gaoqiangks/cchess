@@ -722,16 +722,29 @@ final class DocumentActions {
         this::chooseDiagram);
   }
 
-  private void chooseDiagram(Detector.Recognition result) {
+  void chooseDiagram(Detector.Recognition result) {
     if (result.alternative == null) {
-      editDiagram(result);
+      chooseReading(result);
       return;
     }
     String[] labels =
         result.sideBySide ? new String[] {"左侧棋盘", "右侧棋盘"} : new String[] {"上方棋盘", "下方棋盘"};
     new android.app.AlertDialog.Builder(a)
         .setTitle("选择要打开的棋盘")
-        .setItems(labels, (dialog, which) -> editDiagram(which == 0 ? result : result.alternative))
+        .setItems(labels, (dialog, which) -> chooseReading(which == 0 ? result : result.alternative))
+        .setNegativeButton("取消", null)
+        .show();
+  }
+
+  private void chooseReading(Detector.Recognition result) {
+    if (result.bookCorrection == null) {
+      editDiagram(result);
+      return;
+    }
+    new AlertDialog.Builder(a)
+        .setTitle("棋盘旁有勘误")
+        .setItems(new String[] {"采用书中勘误", "查看原印棋盘"},
+            (dialog, which) -> editDiagram(which == 0 ? result.bookCorrection : result))
         .setNegativeButton("取消", null)
         .show();
   }
