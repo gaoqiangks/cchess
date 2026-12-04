@@ -19,6 +19,7 @@ final class Detector implements AutoCloseable {
   private RotatedPieces rotatedPieces;
   private final PrintedDiagrams printedDiagrams;
   private final PhotographReader photographed;
+  private final RakuXqPhotoReader rakuPhotograph;
 
   Detector(Context ctx) throws Exception {
     this(ctx, Math.min(3, Runtime.getRuntime().availableProcessors()));
@@ -32,9 +33,21 @@ final class Detector implements AutoCloseable {
     env = OrtEnvironment.getEnvironment();
     printedDiagrams = new PrintedDiagrams(context, env, threads);
     photographed = new PhotographReader(context, env, threads);
+    rakuPhotograph = hasRakuPhotoWeights() ? new RakuXqPhotoReader(context, env, threads) : null;
     try (OrtSession.SessionOptions opts = new OrtSession.SessionOptions()) {
       opts.setIntraOpNumThreads(intraOpThreads);
       session = env.createSession(model.getPath(), opts);
+    }
+  }
+
+  private boolean hasRakuPhotoWeights() {
+    try (android.content.res.AssetFileDescriptor pose =
+            context.getAssets().openFd("model/rakuxq-pose.onnx");
+        android.content.res.AssetFileDescriptor layout =
+            context.getAssets().openFd("model/rakuxq-layout.onnx")) {
+      return pose.getLength() > 0 && layout.getLength() > 0;
+    } catch (IOException e) {
+      return false;
     }
   }
 
@@ -222,15 +235,31 @@ final class Detector implements AutoCloseable {
     float aspect = (float) image.getWidth() / image.getHeight();
     if (aspect > .4f && aspect < 3.2f && PhotoPlanes.textured(image)) {
       Recognition photo = full.isEmpty() ? null : photograph(image, full, initial);
-      if (photo != null && photo.legalTurns != 0) return photo;
+      if (photo != null && photo.legalTurns != 0) return completePhotograph(image, photo);
       if (initial == null || photo != null && oppositePalaces(photo.board)) initial = photo;
       Recognition plane = photographed.read(image, initial);
       if (plane != null
           && (plane.legalTurns != 0 || initial == null || !oppositePalaces(initial.board)))
-        return plane;
+        initial = plane;
+      initial = completePhotograph(image, initial);
     }
     if (initial != null) return initial;
     throw missing;
+  }
+
+  private Recognition completePhotograph(Bitmap image, Recognition previous) {
+    if (rakuPhotograph == null
+        || previous != null && (previous.playable() || previous.alternative != null)) return previous;
+    try {
+      RakuXqPhotoReader.Result detected = rakuPhotograph.read(image);
+      if (detected != null && detected.accepted && !detected.partial) {
+        Recognition result = new Recognition(detected.board, detected.review, detected.imageFlipped);
+        if (result.playable()) return result;
+      }
+    } catch (Exception e) {
+      android.util.Log.w("TChessRecognition", "RakuXQ photo fallback failed", e);
+    }
+    return previous;
   }
 
   private static boolean oppositePalaces(char[][] p) {
@@ -1072,7 +1101,11 @@ final class Detector implements AutoCloseable {
         try {
           printedDiagrams.close();
         } finally {
-          photographed.close();
+          try {
+            photographed.close();
+          } finally {
+            if (rakuPhotograph != null) rakuPhotograph.close();
+          }
         }
       } finally {
         if (rotatedPieces != null) rotatedPieces.close();

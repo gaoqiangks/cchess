@@ -1,0 +1,546 @@
+package org.tchess.mobile;
+
+import ai.onnxruntime.OnnxTensor;
+import ai.onnxruntime.OrtEnvironment;
+import ai.onnxruntime.OrtException;
+import ai.onnxruntime.OrtSession;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Matrix;
+import java.io.File;
+import java.io.IOException;
+import java.nio.FloatBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+/** Four-corner and intersection inference from RakuXQ's cchess-baseline-2025-03-19 model pair. */
+final class RakuXqPhotoReader implements AutoCloseable {
+  private static final int POSE_SIZE = 256;
+  private static final int SIMCC_SIZE = 512;
+  private static final int WARP_WIDTH = 450, WARP_HEIGHT = 500;
+  private static final int LAYOUT_WIDTH = 280, LAYOUT_HEIGHT = 315;
+  private static final int ROWS = 10, FILES = 9, CELLS = ROWS * FILES;
+  private static final String LABELS = ".xKABNRCPkabnrcp";
+  private static final int[] MAX_COUNTS = {0, 0, 1, 2, 2, 2, 2, 2, 5, 1, 2, 2, 2, 2, 2, 5};
+  private static final double[] MEAN = {123.675, 116.28, 103.53};
+  private static final double[] STD = {58.395, 57.12, 57.375};
+  private static final float[] DESTINATION = {50, 50, 400, 50, 50, 450, 400, 450};
+  private static final int[] PERIMETER = {0, 1, 3, 2};
+  private static final int[] RED_ELEPHANTS = {47, 51, 63, 67, 71, 83, 87};
+  private static final int[] BLACK_ELEPHANTS = {2, 6, 18, 22, 26, 38, 42};
+
+  private final Context context;
+  private final OrtEnvironment environment;
+  private final int threads;
+  private OrtSession pose;
+  private OrtSession layout;
+
+  RakuXqPhotoReader(Context context, OrtEnvironment environment, int threads) {
+    this.context = context.getApplicationContext();
+    this.environment = environment;
+    this.threads = Math.max(1, threads);
+  }
+
+  static final class Result {
+    final char[][] board;
+    final BitSet review;
+    final boolean imageFlipped;
+    final boolean accepted;
+    final boolean partial;
+    final float boardConfidence;
+
+    Result(char[][] board, BitSet review, boolean imageFlipped, boolean accepted,
+        boolean partial, float boardConfidence) {
+      this.board = board;
+      this.review = review;
+      this.imageFlipped = imageFlipped;
+      this.accepted = accepted;
+      this.partial = partial;
+      this.boardConfidence = boardConfidence;
+    }
+  }
+
+  private record Photo(int width, int height, int[] pixels) {
+    int pixel(int x, int y) {
+      return x >= 0 && x < width && y >= 0 && y < height ? pixels[y * width + x] : 0;
+    }
+  }
+
+  private record Pose(float[] corners, float confidence) {}
+
+  private record Candidate(
+      float[] corners, char[] symbols, float[] confidence, boolean[] visible, BitSet refined,
+      int penalty, int warningCount, float minimumOccupied, double meanOccupied, int unknown) {
+    boolean betterThan(Candidate other) {
+      if (penalty != other.penalty) return penalty < other.penalty;
+      if (warningCount != other.warningCount) return warningCount < other.warningCount;
+      if (minimumOccupied != other.minimumOccupied) return minimumOccupied > other.minimumOccupied;
+      if (meanOccupied != other.meanOccupied) return meanOccupied > other.meanOccupied;
+      return unknown < other.unknown;
+    }
+  }
+
+  private OrtSession open(String name) throws IOException, OrtException {
+    File model = new File(context.getFilesDir(), name);
+    Detector.unpack(context, "model/" + name, model);
+    try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
+      options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
+      options.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL);
+      options.setInterOpNumThreads(1);
+      options.setIntraOpNumThreads(threads);
+      return environment.createSession(model.getPath(), options);
+    }
+  }
+
+  synchronized Result read(Bitmap bitmap) throws IOException, OrtException {
+    if (pose == null) pose = open("rakuxq-pose.onnx");
+    if (layout == null) layout = open("rakuxq-layout.onnx");
+    int width = bitmap.getWidth(), height = bitmap.getHeight();
+    int[] pixels = new int[width * height];
+    bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+    Photo image = new Photo(width, height, pixels);
+
+    Pose bestPose = locate(image, 1.25);
+    if (height < width * 1.5 || bestPose == null || extendsOutside(image, bestPose.corners)) {
+      Pose wider = locate(image, 1.5);
+      if (wider != null && (bestPose == null || wider.confidence > bestPose.confidence)) {
+        bestPose = wider;
+      }
+    }
+    if (bestPose == null) return null;
+
+    float confidence = Math.max(0, Math.min(1, bestPose.confidence));
+    Candidate initial = classify(image, bestPose.corners);
+    if (initial == null) return null;
+    Candidate selected = initial;
+    boolean recovery = initial.penalty > 0 || confidence < .40f && initial.minimumOccupied < .75f;
+    int zeroWarnings = initial.penalty == 0 ? 1 : 0;
+    if (recovery) {
+      List<Candidate> tested = new ArrayList<>();
+      tested.add(initial);
+      List<float[]> rotations = geometricRotations(bestPose.corners);
+      for (int i = 0; i < rotations.size(); i++) {
+        float[] corners = rotations.get(i);
+        if (tested.stream().noneMatch(candidate -> sameCorners(candidate.corners, corners))) {
+          Candidate candidate = classify(image, corners);
+          if (candidate != null) {
+            tested.add(candidate);
+            if (candidate.penalty == 0) zeroWarnings++;
+            if (candidate.betterThan(selected)) selected = candidate;
+          }
+        }
+        if (i == 1 && zeroWarnings > 0) break;
+      }
+    }
+    boolean trustedRecovery = recovery && zeroWarnings == 1 && selected.penalty == 0
+        && confidence >= .30f && selected.minimumOccupied >= .45f && selected.meanOccupied >= .85;
+    return resolve(selected, confidence, trustedRecovery);
+  }
+
+  private Pose locate(Photo image, double padding) throws IOException, OrtException {
+    double scale = Math.max(image.width, image.height) * padding / POSE_SIZE;
+    double originX = image.width / 2.0 - 128 * scale;
+    double originY = image.height / 2.0 - 128 * scale;
+    int[] scaled = new int[POSE_SIZE * POSE_SIZE];
+    for (int row = 0; row < POSE_SIZE; row++) {
+      double y = originY + row * scale;
+      for (int col = 0; col < POSE_SIZE; col++) {
+        scaled[row * POSE_SIZE + col] = sample(image, originX + col * scale, y, 5);
+      }
+    }
+    try (OnnxTensor input = input(scaled, POSE_SIZE, POSE_SIZE, true);
+        OrtSession.Result output = pose.run(Collections.singletonMap("input", input))) {
+      FloatBuffer xs = tensor(output, 0, 4, SIMCC_SIZE);
+      FloatBuffer ys = tensor(output, 1, 4, SIMCC_SIZE);
+      float[] corners = new float[8];
+      float minimum = Float.POSITIVE_INFINITY;
+      for (int corner = 0; corner < 4; corner++) {
+        int offset = corner * SIMCC_SIZE;
+        int sx = peak(xs, offset, SIMCC_SIZE), sy = peak(ys, offset, SIMCC_SIZE);
+        corners[corner * 2] = (float) (originX + sx * .5 * scale);
+        corners[corner * 2 + 1] = (float) (originY + sy * .5 * scale);
+        float xScore = Math.max(0, xs.get(offset + sx));
+        float yScore = Math.max(0, ys.get(offset + sy));
+        minimum = Math.min(minimum, (float) Math.sqrt(xScore * yScore));
+      }
+      return Float.isFinite(minimum) && plausible(corners, image) ? new Pose(corners, minimum) : null;
+    }
+  }
+
+  private static int peak(FloatBuffer values, int offset, int size) {
+    int best = 0;
+    for (int index = 1; index < size; index++) {
+      if (values.get(offset + index) > values.get(offset + best)) best = index;
+    }
+    return best;
+  }
+
+  private static boolean plausible(float[] corners, Photo image) {
+    double crossSign = 0;
+    double twiceArea = 0;
+    for (int i = 0; i < 4; i++) {
+      int a = 2 * PERIMETER[i];
+      int b = 2 * PERIMETER[(i + 1) % 4];
+      int c = 2 * PERIMETER[(i + 2) % 4];
+      double cross = (corners[b] - corners[a]) * (corners[c + 1] - corners[b + 1])
+          - (corners[b + 1] - corners[a + 1]) * (corners[c] - corners[b]);
+      if (cross == 0 || crossSign * cross < 0) return false;
+      crossSign = cross;
+      twiceArea += (double) corners[a] * corners[b + 1] - (double) corners[a + 1] * corners[b];
+    }
+    return Math.abs(twiceArea) >= .20 * image.width * image.height;
+  }
+
+  private static boolean extendsOutside(Photo image, float[] corners) {
+    for (int i = 0; i < 8; i += 2) {
+      if (corners[i] < 0 || corners[i] > image.width - 1
+          || corners[i + 1] < 0 || corners[i + 1] > image.height - 1) return true;
+    }
+    return false;
+  }
+
+  private Candidate classify(Photo photo, float[] corners) throws IOException, OrtException {
+    Matrix back = new Matrix();
+    if (!back.setPolyToPoly(DESTINATION, 0, corners, 0, 4)) return null;
+    float[] inverse = new float[9];
+    back.getValues(inverse);
+    int[] warped = new int[WARP_WIDTH * WARP_HEIGHT];
+    for (int y = 0; y < WARP_HEIGHT; y++) {
+      double xBase = (double) inverse[1] * y + inverse[2];
+      double yBase = (double) inverse[4] * y + inverse[5];
+      double zBase = (double) inverse[7] * y + inverse[8];
+      for (int x = 0; x < WARP_WIDTH; x++) {
+        double z = inverse[6] * (double) x + zBase;
+        if (z == 0) continue;
+        double sourceX = (inverse[0] * (double) x + xBase) / z;
+        double sourceY = (inverse[3] * (double) x + yBase) / z;
+        warped[y * WARP_WIDTH + x] = sample(photo, sourceX, sourceY, 5);
+      }
+    }
+
+    Photo rectified = new Photo(WARP_WIDTH, WARP_HEIGHT, warped);
+    int[] resized = new int[LAYOUT_WIDTH * LAYOUT_HEIGHT];
+    for (int y = 0; y < LAYOUT_HEIGHT; y++) {
+      double sourceY = 25 + (y + .5) * 450 / LAYOUT_HEIGHT - .5;
+      for (int x = 0; x < LAYOUT_WIDTH; x++) {
+        double sourceX = 25 + (x + .5) * 400 / LAYOUT_WIDTH - .5;
+        resized[y * LAYOUT_WIDTH + x] = sample(rectified, sourceX, sourceY, 11);
+      }
+    }
+    float[] confidence = new float[CELLS];
+    float[] margins = new float[CELLS];
+    char[] raw = new char[CELLS];
+    try (OnnxTensor input = input(resized, LAYOUT_WIDTH, LAYOUT_HEIGHT, false);
+        OrtSession.Result output = layout.run(Collections.singletonMap("input", input))) {
+      decode(tensor(output, 0, CELLS, LABELS.length()), raw, confidence, margins);
+    }
+
+    boolean[] visible = new boolean[CELLS];
+    float[] intersections = new float[2 * CELLS];
+    for (int i = 0; i < CELLS; i++) {
+      intersections[2 * i] = 50 + i % FILES * 43.75f;
+      intersections[2 * i + 1] = (float) (50 + i / FILES * (400.0 / 9.0));
+    }
+    back.mapPoints(intersections);
+    for (int i = 0; i < CELLS; i++) {
+      float x = intersections[2 * i], y = intersections[2 * i + 1];
+      visible[i] = x >= 0 && x <= photo.width - 1 && y >= 0 && y <= photo.height - 1;
+    }
+
+    char[] symbols = raw.clone();
+    float[] effective = confidence.clone();
+    RakuXqPhotoEvidence.refine(warped, raw, confidence, margins, visible, symbols, effective);
+    BitSet refined = new BitSet(CELLS);
+    float minimum = 1;
+    double sum = 0;
+    int occupied = 0, unknown = 0;
+    for (int i = 0; i < CELLS; i++) {
+      if (symbols[i] != raw[i]) refined.set(i);
+      if (!visible[i]) symbols[i] = '.';
+      if (symbols[i] == 'x') unknown++;
+      if (occupied(symbols[i])) {
+        occupied++;
+        minimum = Math.min(minimum, effective[i]);
+        sum += effective[i];
+      }
+    }
+    int[] warnings = validation(symbols);
+    return new Candidate(corners, symbols, effective, visible, refined, warnings[0], warnings[1],
+        minimum, occupied == 0 ? 1 : sum / occupied, unknown);
+  }
+
+  private static int sample(Photo photo, double x, double y, int bits) {
+    if (!(x > -1 && x < photo.width && y > -1 && y < photo.height)) return 0;
+    int unit = 1 << bits;
+    int ux = (int) Math.rint(x * unit), uy = (int) Math.rint(y * unit);
+    int left = ux >> bits, top = uy >> bits;
+    int fx = ux & (unit - 1), fy = uy & (unit - 1);
+    int a = photo.pixel(left, top), b = photo.pixel(left + 1, top);
+    int c = photo.pixel(left, top + 1), d = photo.pixel(left + 1, top + 1);
+    int wa = (unit - fx) * (unit - fy), wb = fx * (unit - fy);
+    int wc = (unit - fx) * fy, wd = fx * fy;
+    int rounding = 1 << (2 * bits - 1);
+    int packed = 0;
+    for (int shift = 0; shift <= 16; shift += 8) {
+      int sum = ((a >> shift) & 255) * wa + ((b >> shift) & 255) * wb
+          + ((c >> shift) & 255) * wc + ((d >> shift) & 255) * wd;
+      packed |= ((sum + rounding) >> (2 * bits)) << shift;
+    }
+    return packed;
+  }
+
+  private OnnxTensor input(int[] pixels, int width, int height, boolean isPose) throws OrtException {
+    float[] planes = new float[pixels.length * 3];
+    for (int channel = 0; channel < 3; channel++) {
+      int shift = (2 - channel) * 8, offset = channel * pixels.length;
+      for (int i = 0; i < pixels.length; i++) {
+        int value = (pixels[i] >> shift) & 255;
+        planes[offset + i] = isPose ? (float) ((value - MEAN[channel]) / STD[channel])
+            : (value - (float) MEAN[channel]) / (float) STD[channel];
+      }
+    }
+    return OnnxTensor.createTensor(environment, FloatBuffer.wrap(planes),
+        new long[] {1, 3, height, width});
+  }
+
+  private static FloatBuffer tensor(OrtSession.Result values, int index, int rows, int columns)
+      throws IOException {
+    OnnxTensor tensor = (OnnxTensor) values.get(index);
+    if (!Arrays.equals(tensor.getInfo().getShape(), new long[] {1, rows, columns})) {
+      throw new IOException("RakuXQ 识别模型输出格式异常");
+    }
+    return tensor.getFloatBuffer();
+  }
+
+  private static void decode(FloatBuffer layout, char[] symbols, float[] confidence, float[] margins)
+      throws IOException {
+    int classes = LABELS.length();
+    boolean probabilities = true;
+    for (int cell = 0; cell < CELLS; cell++) {
+      double sum = 0;
+      for (int label = 0; label < classes; label++) {
+        float value = layout.get(cell * classes + label);
+        if (!Float.isFinite(value)) throw new IOException("RakuXQ 识别模型返回无效数值");
+        if (value < 0 || value > 1) probabilities = false;
+        sum += value;
+      }
+      if (Math.abs(sum - 1) > .00101) probabilities = false;
+    }
+    for (int cell = 0; cell < CELLS; cell++) {
+      int base = cell * classes;
+      int best = peak(layout, base, classes);
+      float high = layout.get(base + best), second = Float.NEGATIVE_INFINITY;
+      double denominator = 0;
+      for (int label = 0; label < classes; label++) {
+        float score = layout.get(base + label);
+        if (label != best) second = Math.max(second, score);
+        if (!probabilities) denominator += Math.exp(score - high);
+      }
+      symbols[cell] = LABELS.charAt(best);
+      confidence[cell] = probabilities ? high : (float) (1 / denominator);
+      margins[cell] = probabilities ? high - second
+          : (float) ((1 - Math.exp(second - high)) / denominator);
+    }
+  }
+
+  private static List<float[]> geometricRotations(float[] corners) {
+    double cx = 0, cy = 0;
+    for (int i = 0; i < 8; i += 2) {
+      cx += corners[i] / 4.0;
+      cy += corners[i + 1] / 4.0;
+    }
+    final double x = cx, y = cy;
+    Integer[] cyclic = {0, 2, 4, 6};
+    Arrays.sort(cyclic, Comparator.comparingDouble(i -> Math.atan2(corners[i + 1] - y, corners[i] - x)));
+    int start = 0;
+    for (int i = 1; i < 4; i++) {
+      if (corners[cyclic[i]] + corners[cyclic[i] + 1]
+          < corners[cyclic[start]] + corners[cyclic[start] + 1]) start = i;
+    }
+    int tl = cyclic[start], tr = cyclic[(start + 1) % 4];
+    int br = cyclic[(start + 2) % 4], bl = cyclic[(start + 3) % 4];
+    float[] portrait = reordered(corners, tl, tr, bl, br);
+    float[] portraitReverse = reordered(corners, br, bl, tr, tl);
+    float[] landscape = reordered(corners, tr, br, tl, bl);
+    float[] landscapeReverse = reordered(corners, bl, tl, br, tr);
+    double horizontal = distance(corners, tl, tr) + distance(corners, bl, br);
+    double vertical = distance(corners, tl, bl) + distance(corners, tr, br);
+    double ratio = horizontal / Math.max(vertical, 2e-6);
+    if (Math.abs(Math.log(ratio / (8.0 / 9.0))) <= Math.abs(Math.log(ratio / (9.0 / 8.0)))) {
+      return Arrays.asList(portrait, portraitReverse, landscape, landscapeReverse);
+    }
+    return Arrays.asList(landscape, landscapeReverse, portrait, portraitReverse);
+  }
+
+  private static float[] reordered(float[] corners, int a, int b, int c, int d) {
+    return new float[] {corners[a], corners[a + 1], corners[b], corners[b + 1],
+        corners[c], corners[c + 1], corners[d], corners[d + 1]};
+  }
+
+  private static double distance(float[] corners, int a, int b) {
+    return Math.hypot(corners[a] - corners[b], corners[a + 1] - corners[b + 1]);
+  }
+
+  private static boolean sameCorners(float[] a, float[] b) {
+    for (int i = 0; i < a.length; i++) {
+      if (Math.abs(a[i] - b[i]) > 1.0 + 1e-5 * Math.abs(b[i])) return false;
+    }
+    return true;
+  }
+
+  private static boolean occupied(char symbol) {
+    return symbol != '.' && symbol != 'x';
+  }
+
+  private static int unique(char[] symbols, char token) {
+    int result = -1;
+    for (int i = 0; i < CELLS; i++) {
+      if (symbols[i] == token) {
+        if (result >= 0) return -1;
+        result = i;
+      }
+    }
+    return result;
+  }
+
+  private static boolean inPalace(int cell, boolean red) {
+    return cell >= 0 && cell % FILES >= 3 && cell % FILES <= 5
+        && (red ? cell / FILES >= 7 : cell / FILES <= 2);
+  }
+
+  private static boolean advisorCell(int cell, boolean red) {
+    int row = red ? 9 - cell / FILES : cell / FILES;
+    int file = cell % FILES;
+    return row == 1 && file == 4 || (row == 0 || row == 2) && (file == 3 || file == 5);
+  }
+
+  static int[] warnings(char[] symbols) {
+    int[] counts = new int[LABELS.length()];
+    int penalty = 0, warningCount = 0;
+    boolean redElephant = false, blackElephant = false;
+    for (int i = 0; i < CELLS; i++) {
+      char symbol = symbols[i];
+      counts[LABELS.indexOf(symbol)]++;
+      if ((symbol == 'K' || symbol == 'k') && !inPalace(i, symbol == 'K')) {
+        penalty += 40;
+        warningCount++;
+      }
+      if ((symbol == 'A' || symbol == 'a') && !advisorCell(i, symbol == 'A')) {
+        penalty += 10;
+        warningCount++;
+      }
+      if (symbol == 'B' && Arrays.binarySearch(RED_ELEPHANTS, i) < 0) redElephant = true;
+      if (symbol == 'b' && Arrays.binarySearch(BLACK_ELEPHANTS, i) < 0) blackElephant = true;
+    }
+    if (counts[1] > 0) {
+      penalty++;
+      warningCount++;
+    }
+    for (int label = 2; label < counts.length; label++) {
+      boolean king = LABELS.charAt(label) == 'K' || LABELS.charAt(label) == 'k';
+      if (counts[label] > MAX_COUNTS[label]) {
+        penalty += king ? 100 : 20;
+        warningCount++;
+      }
+      if (king && counts[label] != 1) {
+        penalty += 100;
+        warningCount++;
+      }
+    }
+    for (boolean illegal : new boolean[] {redElephant, blackElephant}) {
+      if (illegal) {
+        penalty += 10;
+        warningCount++;
+      }
+    }
+    int redKing = unique(symbols, 'K'), blackKing = unique(symbols, 'k');
+    if (redKing >= 0 && blackKing >= 0 && redKing % FILES == blackKing % FILES) {
+      boolean face = true;
+      for (int i = blackKing + FILES; i < redKing; i += FILES) {
+        if (symbols[i] != '.') face = false;
+      }
+      if (face) {
+        penalty += 5;
+        warningCount++;
+      }
+    }
+    return new int[] {penalty, warningCount};
+  }
+
+  private static char[] resolved(char[] symbols) {
+    char[] output = symbols.clone();
+    for (int i = 0; i < CELLS; i++) {
+      if (output[i] == 'x') output[i] = '.';
+    }
+    return output;
+  }
+
+  private static char[] rotated(char[] symbols) {
+    char[] output = new char[CELLS];
+    for (int i = 0; i < CELLS; i++) output[i] = symbols[CELLS - 1 - i];
+    return output;
+  }
+
+  static boolean flipped(char[] symbols) {
+    int redKing = unique(symbols, 'K'), blackKing = unique(symbols, 'k');
+    return inPalace(redKing, false) && inPalace(blackKing, true)
+        && warnings(rotated(symbols))[1] < warnings(symbols)[1];
+  }
+
+  static int[] validation(char[] symbols) {
+    char[] clean = resolved(symbols);
+    return warnings(flipped(clean) ? rotated(clean) : clean);
+  }
+
+  private static Result resolve(Candidate candidate, float boardConfidence, boolean recovered) {
+    boolean partial = false;
+    boolean hasOccupied = false, hasEmpty = false;
+    float minimumEmpty = 1, minimumOccupied = 1;
+    for (int i = 0; i < CELLS; i++) {
+      if (!candidate.visible[i] || candidate.symbols[i] == 'x') {
+        partial = true;
+      } else if (candidate.symbols[i] == '.') {
+        hasEmpty = true;
+        minimumEmpty = Math.min(minimumEmpty, candidate.confidence[i]);
+      } else {
+        hasOccupied = true;
+        minimumOccupied = Math.min(minimumOccupied, candidate.confidence[i]);
+      }
+    }
+    boolean strong = !partial && !recovered && hasOccupied && hasEmpty
+        && boardConfidence >= .30f && boardConfidence < .45f
+        && minimumOccupied >= .90f && minimumEmpty >= .80f;
+    float boardThreshold = partial || recovered || strong ? .30f : .45f;
+    float occupiedThreshold = recovered ? .45f : strong ? .90f : .75f;
+    float emptyThreshold = partial ? .30f : strong ? .80f : .75f;
+    boolean accepted = candidate.penalty == 0 && boardConfidence >= boardThreshold
+        && minimumOccupied >= occupiedThreshold && minimumEmpty >= emptyThreshold
+        && Math.min(boardConfidence, Math.min(minimumOccupied, minimumEmpty)) >= boardThreshold;
+
+    char[] clean = resolved(candidate.symbols);
+    boolean flipped = flipped(clean);
+    char[][] board = new char[ROWS][FILES];
+    BitSet review = new BitSet(CELLS);
+    for (int i = 0; i < CELLS; i++) {
+      int output = flipped ? CELLS - 1 - i : i;
+      board[output / FILES][output % FILES] = clean[i] == '.' ? ' ' : clean[i];
+      float threshold = clean[i] == '.' ? emptyThreshold : occupiedThreshold;
+      if (!candidate.visible[i] || candidate.symbols[i] == 'x' || candidate.refined.get(i)
+          || candidate.confidence[i] < threshold) review.set(output);
+    }
+    return new Result(board, review, flipped, accepted, partial, boardConfidence);
+  }
+
+  @Override
+  public synchronized void close() throws OrtException {
+    try {
+      if (pose != null) pose.close();
+    } finally {
+      if (layout != null) layout.close();
+    }
+  }
+}

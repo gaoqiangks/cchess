@@ -8,6 +8,10 @@ import android.provider.OpenableColumns;
 import java.io.*;
 
 public final class BoardImageProvider extends ContentProvider {
+  static String authority(Context context) {
+    return context.getPackageName() + ".images";
+  }
+
   public boolean onCreate() {
     return true;
   }

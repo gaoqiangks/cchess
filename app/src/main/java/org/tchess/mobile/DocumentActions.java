@@ -280,7 +280,7 @@ final class DocumentActions {
     Uri uri =
         new Uri.Builder()
             .scheme("content")
-            .authority("org.tchess.mobile.images")
+            .authority(BoardImageProvider.authority(a))
             .appendPath("enginepacks")
             .appendPath(packFile)
             .build();
@@ -857,7 +857,7 @@ final class DocumentActions {
       Uri u =
           new Uri.Builder()
               .scheme("content")
-              .authority("org.tchess.mobile.images")
+              .authority(BoardImageProvider.authority(a))
               .appendPath(f.getName())
               .build();
       a.clip().setPrimaryClip(ClipData.newUri(a.getContentResolver(), "象棋局面", u));

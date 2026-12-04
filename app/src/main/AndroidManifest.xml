@@ -13,6 +13,6 @@
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="image/*"/></intent-filter>
         </activity>
-        <provider android:name=".BoardImageProvider" android:authorities="org.tchess.mobile.images" android:grantUriPermissions="true" android:exported="false"/>
+        <provider android:name=".BoardImageProvider" android:authorities="${applicationId}.images" android:grantUriPermissions="true" android:exported="false"/>
     </application>
 </manifest>

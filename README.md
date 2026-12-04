@@ -51,6 +51,8 @@
 
 Linux 或 macOS 可使用 `./gradlew`。调试包在 `app/build/outputs/apk/debug/`。发布任务生成未签名的 APK，可以用自己的 Android 发布密钥和 `apksigner` 签名。GitHub Releases 提供已签名的安装包。
 
+构建前运行 `python tools/install_rakuxq_photo_models.py` 可加入实拍补识别所需的两份 ONNX 权重。脚本从固定的上游版本下载并验证 SHA-256。权重随该次本地构建打包，识图时在手机端离线推理。相册中的实拍棋盘在原识别流程未给出可导入局面时，可再通过四角定位、透视校正和棋子分类识别一次。
+
 | 路径 | 内容 |
 | --- | --- |
 | `app/src/main/java/org/tchess/mobile/` | 原生安卓界面、棋局、引擎通信、编辑器、识图、文件和开局库 |
@@ -110,6 +112,8 @@ adb shell am instrument -w -e class org.tchess.mobile.PortTests,org.tchess.mobil
 - 签名发布 APK 在两个模拟器上均单独安装、冷启动，实走「炮二平五」获得引擎应着，退出后重新打开可以恢复同一棋步。实体手机的识图速度、耗电和各厂商系统文件选择器尚待实机验证。
 
 ## 来源与许可
+
+- 实拍补识别移植自 [RakuXQ](https://github.com/rakulgt/rakuxq/tree/33d7117db1db9d66506cc500f0c0a1a713908198) 的本地 ONNX 流程。两份预训练模型由 [Chinese Chess Recognition](https://huggingface.co/spaces/yolo12138/Chinese_Chess_Recognition/tree/4bcaf91777effa645040ee76d008d45c2ffc03f3/onnx) 发布。[RakuXQ 代码许可](app/src/main/assets/licenses/RakuXQ-MIT.txt)
 
 - 实物棋子辨字使用 PaddleOCR 的中文 PP-OCRv3 识别模型，ONNX 文件由 RapidOCR 分发，采用 Apache License 2.0。模型随 APK 提供，在手机本地运行。[模型文件与校验值](https://huggingface.co/SWHL/RapidOCR/blob/main/PP-OCRv3/ch_PP-OCRv3_rec_infer.onnx) · [许可与来源说明](app/src/main/assets/licenses/PaddleOCR-NOTICE.txt)
 - 古谱、印刷谱和图标棋子的模型 `printed-pieces-v1.onnx` 为本项目训练，随应用离线运行。训练程序、逐格训练标注、图像来源和模型声明可在本仓库查看。[训练程序与标注](tools/printed_pieces/) · [模型声明](app/src/main/assets/licenses/PrintedPieces-NOTICE.txt)

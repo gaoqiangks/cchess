@@ -241,7 +241,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     Uri uri =
         new Uri.Builder()
             .scheme("content")
-            .authority("org.tchess.mobile.images")
+            .authority(BoardImageProvider.authority(ctx))
             .appendPath(png.getName())
             .build();
     a =

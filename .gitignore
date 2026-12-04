@@ -5,3 +5,5 @@ local.properties
 *.keystore
 *.apk
 *.nnue
+/app/src/main/assets/model/rakuxq-pose.onnx
+/app/src/main/assets/model/rakuxq-layout.onnx
