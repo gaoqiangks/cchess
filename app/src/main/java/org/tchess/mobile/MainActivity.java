@@ -554,7 +554,7 @@ public final class MainActivity extends Activity {
     board.hints =
         editing || !prefs.flag("hints", true)
             ? Collections.emptyList()
-            : MoveArrow.recommendations(board.position, lines.values(), prefs.hintPlies());
+            : MoveArrow.recommendations(board.position, lines.values(), prefs.hintMovesPerSide());
     board.invalidate();
   }
 

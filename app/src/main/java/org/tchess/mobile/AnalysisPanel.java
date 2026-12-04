@@ -156,7 +156,7 @@ final class AnalysisPanel extends ScrollView {
         }
         String move = moves.get(i);
         cell.setText(move);
-        cell.setContentDescription((red ? "红方" : "黑方") + "第" + (i + 1) + "着 " + move);
+        cell.setContentDescription((red ? "红方" : "黑方") + "第" + (i / 2 + 1) + "着 " + move);
       }
     }
   }

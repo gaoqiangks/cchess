@@ -371,7 +371,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
   }
 
   private TextView variationMove(boolean red, int ply) {
-    String prefix = (red ? "红方第" : "黑方第") + ply + "着 ";
+    String prefix = (red ? "红方第" : "黑方第") + ((ply + 1) / 2) + "着 ";
     return (TextView)
         find(
             a.getWindow().getDecorView(),
@@ -412,34 +412,34 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
           .putInt("engine:builtin:multi", 1)
           .putBoolean("hints", true)
           .apply();
-      assertEquals(3, a.prefs.hintPlies());
+      assertEquals(3, a.prefs.hintMovesPerSide());
       click("标准");
       click("开始或停止持续分析");
-      waitFor(() -> a.board.hints.size() == 3 && variationMove(true, 5) != null);
+      waitFor(() -> a.board.hints.size() == 6 && variationMove(false, 6) != null);
       click("菜单");
       assertTrue(dialogText("外观与布局").performAction(AccessibilityNodeInfo.ACTION_CLICK));
       assertTrue(dialogText("箭头配色与棋子阴影").performAction(AccessibilityNodeInfo.ACTION_CLICK));
-      AccessibilityNodeInfo field = dialogText("每条线路提示几招");
+      AccessibilityNodeInfo field = dialogText("每方提示几招");
       Bundle input = new Bundle();
       input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "0");
       assertTrue(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input));
       assertTrue(dialogText("保存").performAction(AccessibilityNodeInfo.ACTION_CLICK));
-      field = dialogText("每条线路提示几招");
-      assertEquals(3, a.prefs.hintPlies());
+      field = dialogText("每方提示几招");
+      assertEquals(3, a.prefs.hintMovesPerSide());
       input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "5");
       assertTrue(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input));
       assertTrue(dialogText("保存").performAction(AccessibilityNodeInfo.ACTION_CLICK));
       waitFor(
           () -> {
-            if (!a.analysis || a.board.hints.size() != 5) return false;
+            if (!a.analysis || a.board.hints.size() != 10) return false;
             Position pos = a.game.pos();
-            for (int i = 0; i < 5; i++) {
+            for (int i = 0; i < 10; i++) {
               MoveArrow hint = a.board.hints.get(i);
               TextView cell = variationMove(pos.red, i + 1);
               if (cell == null
                   || !pos.legal(hint.move)
                   || !pos.notation(hint.move).contentEquals(cell.getText())) return false;
-              assertEquals(String.valueOf(i + 1), hint.label);
+              assertEquals(String.valueOf(i / 2 + 1), hint.label);
               pos = pos.after(hint.move);
             }
             return true;
@@ -451,7 +451,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
             return true;
           });
       a = launch(new Intent(Intent.ACTION_MAIN));
-      assertEquals(5, a.prefs.hintPlies());
+      assertEquals(5, a.prefs.hintMovesPerSide());
     } finally {
       assertTrue(restore.commit());
     }
@@ -494,7 +494,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
                   MoveArrow.recommendations(
                       board.position, java.util.Collections.singleton(line), 3);
               Rect both = numberInk(board.image());
-              assertFalse("沿原路返回的第 3 招应另有可见数字", first.contains(both));
+              assertFalse("同一方沿原路返回的第 2 招应另有可见数字", first.contains(both));
             }
             a.prefs.set("arrowNumbers", false);
             assertTrue(numberInk(board.image()).isEmpty());

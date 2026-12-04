@@ -20,14 +20,16 @@ final class MoveArrow {
     return new MoveArrow(move, "Branch", String.valueOf(index));
   }
 
-  static List<MoveArrow> recommendations(Position start, Collection<Engine.Info> lines, int limit) {
+  static List<MoveArrow> recommendations(
+      Position start, Collection<Engine.Info> lines, int movesPerSide) {
     List<MoveArrow> arrows = new ArrayList<>();
     for (Engine.Info line : lines) {
       String prefix = lines.size() > 1 || line.line > 1 ? line.line + "·" : "";
-      int ply = 1;
-      for (String move : start.variationMoves(line.pv, limit, false)) {
-        arrows.add(new MoveArrow(move, ply % 2 == 1 ? "First" : "Reply", prefix + ply));
-        ply++;
+      int index = 0;
+      for (String move : start.variationMoves(line.pv, 2 * movesPerSide, false)) {
+        int numberForSide = index / 2 + 1;
+        arrows.add(new MoveArrow(move, index % 2 == 0 ? "First" : "Reply", prefix + numberForSide));
+        index++;
       }
     }
     return arrows;
