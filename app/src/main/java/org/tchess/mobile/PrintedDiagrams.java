@@ -90,8 +90,8 @@ final class PrintedDiagrams implements AutoCloseable {
     Detector.Recognition diagram = diagramGlyphs.read(tiles(src, grid.regularDiagram()), base);
     if (diagram == null) diagram = diagramGlyphs.read(input, base);
     if (diagram != null) return diagram;
-    if (base != null && woodcut && EngravedGlyphs.monochrome(input)) {
-      return engraved.refine(src, grid, base);
+    if (base != null && woodcut) {
+      return engraved.refine(src, grid, base, input);
     }
     return base;
   }

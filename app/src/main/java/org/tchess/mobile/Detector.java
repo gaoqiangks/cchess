@@ -220,7 +220,7 @@ final class Detector implements AutoCloseable {
 
   Recognition readForEditor(Bitmap image) throws Exception {
     Recognition printed = printedDiagrams.read(image);
-    if (printed != null) return printed;
+    if (printed != null) return crossCheckDigitalDiagram(image, printed);
     List<Box> full = detect(image);
     IllegalArgumentException missing = null;
     Recognition initial = null;
@@ -229,7 +229,10 @@ final class Detector implements AutoCloseable {
     } catch (IllegalArgumentException e) {
       missing = e;
     }
-    if (initial != null && initial.legalTurns != 0) return initial;
+    if (initial != null) {
+      initial = crossCheckDigitalDiagram(image, initial);
+      if (initial.legalTurns != 0) return initial;
+    }
     if (missing != null && missing.getMessage() != null && missing.getMessage().contains("多个棋盘"))
       throw missing;
     float aspect = (float) image.getWidth() / image.getHeight();
@@ -245,6 +248,82 @@ final class Detector implements AutoCloseable {
     }
     if (initial != null) return initial;
     throw missing;
+  }
+
+  private Recognition crossCheckDigitalDiagram(Bitmap image, Recognition previous) {
+    if (rakuPhotograph == null || previous.alternative != null || previous.partial
+        || !digitalPalette(image)) return previous;
+    try {
+      return chooseDigitalDiagram(previous, rakuPhotograph.read(image));
+    } catch (Exception e) {
+      android.util.Log.w("TChessRecognition", "Digital diagram cross-check failed", e);
+      return previous;
+    }
+  }
+
+  // Flat diagrams usually reuse a handful of colours for the board and the counters.
+  // Colour photographs and warm paper scans need their own recognizers.
+  private static boolean digitalPalette(Bitmap image) {
+    final int side = 48, samples = side * side;
+    int w = image.getWidth(), h = image.getHeight();
+    if (w < 120 || h < 120) return false;
+    int[] bins = new int[32768];
+    int distinct = 0, redInk = 0;
+    for (int y = 0; y < side; y++) {
+      for (int x = 0; x < side; x++) {
+        int pixel = image.getPixel(x * (w - 3) / (side - 1), y * (h - 3) / (side - 1));
+        int r = pixel >> 16 & 255, g = pixel >> 8 & 255, b = pixel & 255;
+        int bin = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+        if (++bins[bin] == 1) distinct++;
+        if (r >= 135 && g <= 130 && r - g >= 60 && r - b >= 50) redInk++;
+      }
+    }
+    if (distinct > 8 && redInk < .008f * samples) return false;
+    int[] largest = new int[5];
+    for (int count : bins) {
+      for (int i = 0; i < largest.length; i++) {
+        if (count <= largest[i]) continue;
+        int displaced = largest[i];
+        largest[i] = count;
+        count = displaced;
+      }
+    }
+    int dominant = 0;
+    for (int count : largest) dominant += count;
+    return dominant >= .60f * samples;
+  }
+
+  static Recognition chooseDigitalDiagram(Recognition previous, RakuXqPhotoReader.Result candidate) {
+    if (previous.partial || previous.alternative != null
+        || candidate == null || !candidate.accepted || candidate.partial
+        || candidate.boardConfidence < .45f) return previous;
+    boolean playable = previous.playable();
+    BitSet changed = new BitSet(90);
+    int sharedPieces = 0;
+    for (int i = 0; i < 90; i++) {
+      int row = i / 9, col = i % 9;
+      char before = previous.board[row][col], after = candidate.board[row][col];
+      if (before == after) {
+        if (before != ' ') sharedPieces++;
+        continue;
+      }
+      if (after == ' ' || candidate.review.get(i)) return previous;
+      boolean edge = col == 0 || col == 8 || row == 0 || row == 9;
+      if (before == ' ') {
+        if (!playable) return previous;
+      } else if (Character.isUpperCase(before) != Character.isUpperCase(after)
+          || playable && !edge && !previous.review.get(i)) return previous;
+      changed.set(i);
+    }
+    // Allow one local correction on a playable board. For a draft, keep the occupied
+    // intersections and armies and require a changed cell to have been flagged already.
+    int edits = changed.cardinality();
+    if (sharedPieces < 6 || edits == 0 || edits > (playable ? 1 : 3)
+        || !playable && !changed.intersects(previous.review)) return previous;
+    BitSet review = (BitSet) previous.review.clone();
+    review.or(changed);
+    Recognition verified = new Recognition(candidate.board, review, previous.imageFlipped);
+    return verified.playable() ? verified : previous;
   }
 
   private Recognition completePhotograph(Bitmap image, Recognition previous) {

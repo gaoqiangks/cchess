@@ -51,18 +51,35 @@ final class EngravedGlyphs implements AutoCloseable {
     return session;
   }
 
-  static boolean monochrome(float[] tiles) {
-    int area = 40 * 40, colored = 0, inspected = 0;
+  private enum PaperTone {
+    GRAYSCALE,
+    SEPIA,
+    COLOR
+  }
+
+  private static PaperTone paperTone(float[] tiles) {
+    int area = 40 * 40, colored = 0, inspected = 0, warmFamily = 0, tinted = 0;
     for (int i = 0; i < 90; i++)
       for (int j = 0; j < area; j += 97) {
         int pos = i * 3 * area + j;
-        if (Math.max(
-                Math.abs(tiles[pos] - tiles[pos + area]),
-                Math.abs(tiles[pos + 2 * area] - tiles[pos + area]))
-            > 7 / 255f) colored++;
+        float redGreen = tiles[pos] - tiles[pos + area];
+        float greenBlue = tiles[pos + area] - tiles[pos + 2 * area];
+        if (Math.max(Math.abs(redGreen), Math.abs(greenBlue)) > 7 / 255f) colored++;
+        // Warm paper and its ink share a narrow yellow-brown palette. Saturated red ink does
+        // not follow this channel balance, even when the rest of the page is yellow.
+        if (redGreen >= -3 / 255f
+            && greenBlue >= -3 / 255f
+            && redGreen <= greenBlue + 12 / 255f
+            && redGreen + greenBlue <= 75 / 255f) {
+          warmFamily++;
+          if (greenBlue > 8 / 255f) tinted++;
+        }
         inspected++;
       }
-    return colored * 20 < inspected;
+    if (colored * 20 < inspected) return PaperTone.GRAYSCALE;
+    return warmFamily * 20 >= inspected * 19 && tinted * 3 >= inspected
+        ? PaperTone.SEPIA
+        : PaperTone.COLOR;
   }
 
   private static final class Page {
@@ -177,8 +194,15 @@ final class EngravedGlyphs implements AutoCloseable {
     return new Face(square, best, sample);
   }
 
-  Detector.Recognition refine(Bitmap src, PrintedGrid grid, Detector.Recognition base)
-      throws Exception {
+  Detector.Recognition refine(
+      Bitmap src, PrintedGrid grid, Detector.Recognition base, float[] tiles) throws Exception {
+    PaperTone tone = paperTone(tiles);
+    boolean sepia = tone == PaperTone.SEPIA;
+    if (tone == PaperTone.COLOR) return base;
+    // A very wide river can mean one half latched onto an adjacent page frame. In that
+    // case the disc may be real but the estimated rank is not reliable enough to add it.
+    if (sepia && (!base.playable() || grid.y[49] - grid.y[40] > 1.9f * grid.dy))
+      return base;
     float span = 1.47f * Math.min(grid.dx, grid.dy);
     Page page = new Page(src, grid, span);
     List<Face> faces = new ArrayList<>();
@@ -205,6 +229,8 @@ final class EngravedGlyphs implements AutoCloseable {
       for (int i = 0; i < 90; i++)
         if (base.review.get(base.imageFlipped ? 89 - i : i)) review.set(i);
       int redPalace = 0, blackPalace = 0, strong = 0;
+      boolean added = false;
+      float insertionThreshold = sepia ? .77f : .34f;
       for (int k = 0; k < faces.size(); k++) {
         Face f = faces.get(k);
         int sq = f.square, y = sq / 9, x = sq % 9, best = 0;
@@ -235,7 +261,7 @@ final class EngravedGlyphs implements AutoCloseable {
         // An uncertain rival reading should not dislodge a general already detected in its palace.
         if (Character.toLowerCase(prior) == 'k' && symbol != prior && prob < .82f) symbol = prior;
         boolean occupied = prior != ' ';
-        if (!occupied && !(f.strength >= .56f && prob >= .34f)) continue;
+        if (!occupied && !(f.strength >= .56f && prob >= insertionThreshold)) continue;
         if (occupied && prob < .58f) continue;
         if (f.strength > .52f && prob > .77f) strong++;
         if (f.strength > .45f && (symbol == prior || prob > .77f)) {
@@ -245,13 +271,18 @@ final class EngravedGlyphs implements AutoCloseable {
             if (symbol == 'K') redPalace |= palace;
           }
         }
+        // On tinted scans, use engraving evidence only to recover a missed disc.
+        if (sepia && occupied) continue;
         if (board[y][x] != symbol || prob < .80f) review.set(sq);
         board[y][x] = symbol;
+        if (!occupied) added = true;
       }
-      if (strong < 3
+      if ((sepia && !added)
+          || strong < 3
           || !((redPalace == 1 && blackPalace == 2) || (redPalace == 2 && blackPalace == 1)))
         return base;
       Detector.Recognition read = Detector.oriented(board, review);
+      if (sepia && !read.playable()) return base;
       // Preserve a visible, misplaced man as an editor draft, including published problem diagrams.
       for (int y = 0; y < 10; y++)
         for (int x = 0; x < 9; x++) {
