@@ -1,0 +1,8 @@
+Engraved Glyphs v1 for the cchess Android port
+
+This project trained the offline piece classifier using annotated glyphs
+from digitized copies of 橘中秘象棋譜 and 全國百局象棋譜. Model and training
+code are provided under the GNU General Public License, version 3.
+
+Training source, scanned editions and annotations:
+https://github.com/gaoqiangks/cchess/tree/main/tools/engraved_glyphs

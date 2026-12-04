@@ -16,12 +16,14 @@ final class PrintedDiagrams implements AutoCloseable {
   private final Context context;
   private final OrtEnvironment env;
   private final int threads;
+  private final EngravedGlyphs engraved;
   private OrtSession session;
 
   PrintedDiagrams(Context context, OrtEnvironment env, int threads) {
     this.context = context;
     this.env = env;
     this.threads = threads;
+    this.engraved = new EngravedGlyphs(context, env, threads);
   }
 
   private OrtSession session() throws Exception {
@@ -75,13 +77,18 @@ final class PrintedDiagrams implements AutoCloseable {
     float[] raw = forward(input);
     // The two armies on woodcuts can have opposite letter orientations. Read in both directions
     // and balance the pale ink against the local page colour before combining their evidence.
-    if (woodcutEvidence(raw)) {
+    boolean woodcut = woodcutEvidence(raw);
+    if (woodcut) {
       float[] reversed = forward(reverse(input)), normalized = ink(input);
       float[] enhanced = forward(normalized), back = forward(reverse(normalized));
       for (int j = 0; j < raw.length; j++)
         raw[j] = .32f * (raw[j] + reversed[j]) + .18f * (enhanced[j] + back[j]);
     }
-    return decode(raw);
+    Detector.Recognition base = decode(raw);
+    if (base != null && woodcut && EngravedGlyphs.monochrome(input)) {
+      return engraved.refine(src, grid, base);
+    }
+    return base;
   }
 
   private float[] forward(float[] input) throws Exception {
@@ -304,6 +311,10 @@ final class PrintedDiagrams implements AutoCloseable {
 
   @Override
   public void close() throws OrtException {
-    if (session != null) session.close();
+    try {
+      if (session != null) session.close();
+    } finally {
+      engraved.close();
+    }
   }
 }

@@ -122,6 +122,7 @@ figcaption a,.caption-state { font-size:12px }
       <button type="button" data-filter="unmarked" aria-pressed="false">未标记</button>
       <button type="button" data-filter="correct" aria-pressed="false">正确</button>
       <button type="button" data-filter="incorrect" aria-pressed="false">错误</button>
+      <button type="button" data-filter="priorErrors" aria-pressed="false" hidden>上版标错</button>
     </div>
     <label>类型 <select id="cat"><option value="">全部类型</option></select></label>
     <label>识别结果 <select id="status"><option value="">全部结果</option><option value="read">已通过棋规</option><option value="partial">待补草稿</option><option value="miss">未读出</option><option value="retry">未读出或待补草稿</option><option value="dual">一图双盘</option><option value="new">旧版未读出、新版读出</option><option value="verified">有参考标注</option><option value="errors">与参考标注有差异</option></select></label>
@@ -141,12 +142,15 @@ const data = JSON.parse(document.getElementById('records').textContent);
 const by = id => document.getElementById(id);
 const names = {read:'通过棋规', partial:'待补草稿', miss:'未读出', excluded:'本轮已排除'};
 const checks = {sample:'未逐格核对', visible:'只核对可辨交点', exact:'逐格一致', errors:'逐格有差异'};
-const judgement = {all:'全部', unmarked:'未标记', correct:'正确', incorrect:'错误'};
+const judgement = {all:'全部', unmarked:'未标记', correct:'正确', incorrect:'错误', priorErrors:'上版标错'};
 const version = document.documentElement.dataset.recognitionVersion;
 const selectionPrefix = 'tchess.xiangqi-positions.review.v1/';
 const verdictPrefix = 'tchess.xiangqi-positions.verdict.v1/' + version + '/';
+const priorPrefix = document.documentElement.dataset.previousVersion
+  ? 'tchess.xiangqi-positions.verdict.v1/' + document.documentElement.dataset.previousVersion + '/' : '';
 const excluded = new Set(data.filter(r => r.state === 'excluded').map(r => r.file));
 const verdicts = new Map();
+const priorVotes = new Map();
 const recentlyRemoved = [];
 const pageSize = 10;
 let removedView = false, filter = 'all', page = 0;
@@ -161,11 +165,11 @@ function resultKey(r) {
   // A verdict applies to this image and this particular reading, including both boards.
   return JSON.stringify([r.state,r.fen,r.flip,r.turn,r.draft,r.alt,r.altFlip,r.altTurn,r.altDraft,r.direction,r.photoTurn || 0]);
 }
-function storedVerdict(raw,r) {
+function storedVerdict(raw) {
   if (!raw) return null;
   try {
     const entry = JSON.parse(raw);
-    if (entry && entry.result === resultKey(r) && ['correct','incorrect'].includes(entry.vote)) return entry.vote;
+    if (entry && typeof entry.result==='string' && ['correct','incorrect','unmarked'].includes(entry.vote)) return entry;
   } catch { /* A malformed entry only affects its own image. */ }
   return null;
 }
@@ -175,8 +179,12 @@ function loadReview() {
       const previous = localStorage.getItem(selectionPrefix + r.file);
       if (previous === '1' || (previous === null && r.state === 'excluded')) excluded.add(r.file);
       else excluded.delete(r.file);
-      const saved = storedVerdict(localStorage.getItem(verdictPrefix + r.file),r);
-      if (saved) verdicts.set(r.file,saved); else verdicts.delete(r.file);
+      const prior = priorPrefix ? storedVerdict(localStorage.getItem(priorPrefix+r.file)) : null;
+      if (prior && prior.vote!=='unmarked') priorVotes.set(r.file,prior.vote); else priorVotes.delete(r.file);
+      const current = storedVerdict(localStorage.getItem(verdictPrefix+r.file));
+      const signature = resultKey(r);
+      const saved = current?.result===signature ? current.vote : prior?.result===signature ? prior.vote : 'unmarked';
+      if (saved==='unmarked') verdicts.delete(r.file); else verdicts.set(r.file,saved);
     }
   } catch { by('notice').textContent = '当前浏览器只保留本次标记，关闭前可导出清单。'; }
 }
@@ -213,11 +221,12 @@ function baseRows() {
   });
 }
 function visibleRows(base = baseRows()) {
+  if (filter === 'priorErrors') return base.filter(r=>priorVotes.get(r.file)==='incorrect');
   return filter === 'all' ? base : base.filter(r => verdictOf(r) === filter);
 }
 function csvFor(rows) {
-  const fields = [['编号','原图路径','类型','识别版本','识别结果','我的标记','参考标注核对','主盘 FEN 局面段','第二盘 FEN 局面段','主盘草稿','第二盘草稿']];
-  for (const r of rows) fields.push([r.i,r.file,r.cat,version,names[r.state],judgement[verdictOf(r)],checks[r.check],r.fen,r.alt,r.draft,r.altDraft]);
+  const fields = [['编号','原图路径','类型','识别版本','识别结果','我的标记','上版我的标记','参考标注核对','主盘 FEN 局面段','第二盘 FEN 局面段','主盘草稿','第二盘草稿']];
+  for (const r of rows) fields.push([r.i,r.file,r.cat,version,names[r.state],judgement[verdictOf(r)],judgement[priorVotes.get(r.file)]||'',checks[r.check],r.fen,r.alt,r.draft,r.altDraft]);
   return '\uFEFF' + fields.map(row => row.map(v => '"' + String(v).replaceAll('"','""') + '"').join(',')).join('\r\n') + '\r\n';
 }
 by('export').onclick = () => {
@@ -387,6 +396,11 @@ function showDetails(host,r) {
     const reference=el('div',undefined,'reference board-box');
     reference.append(makeBoard(r.manual,r.flip,r.photoTurn,'参考标注'));
     body.append(reference,el('code',r.manual,'fen'));
+    if (r.altManual) {
+      const other=el('div',undefined,'reference board-box');
+      other.append(makeBoard(r.altManual,r.altFlip,r.photoTurn,'第二盘参考标注'));
+      body.append(el('p','第二盘参考标注'),other,el('code',r.altManual,'fen'));
+    }
     if (r.errors) body.append(el('p','差异交点（导入视角） '+r.errors));
   }
   if (r.message && !r.draft) body.append(el('p',r.message));
@@ -411,12 +425,12 @@ function mark(r,choice,article) {
   let saved=true;
   try {
     const key=verdictPrefix+r.file;
-    if (next==='unmarked') localStorage.removeItem(key);
+    if (next==='unmarked' && !priorVotes.has(r.file)) localStorage.removeItem(key);
     else localStorage.setItem(key,JSON.stringify({vote:next,result:resultKey(r)}));
   } catch { saved=false; }
   if (next==='unmarked') verdicts.delete(r.file); else verdicts.set(r.file,next);
   announce('#'+r.i+(next==='unmarked'?' 已撤回标记':' 已标为'+judgement[next]),saved);
-  if (filter!=='all' && filter!==next) {
+  if (filter!=='all' && filter!=='priorErrors' && filter!==next) {
     const index=Array.from(by('rows').children).indexOf(article);
     render();
     focusNear('button[data-vote="'+choice+'"]',index);
@@ -454,6 +468,7 @@ function card(r,firstOnPage) {
     controls.append(button);
   }
   foot.append(controls);
+  if (priorVotes.has(r.file)) foot.append(el('span','上版你标为'+judgement[priorVotes.get(r.file)],'file-meta'));
   if (r.alt || r.altDraft) foot.append(el('span','两盘合并标记','file-meta'));
   const details=el('details',undefined,'detail');
   details.append(el('summary','识别详情'));
@@ -466,9 +481,11 @@ function card(r,firstOnPage) {
 }
 function updateControls(base, rows=visibleRows(base)) {
   const counts={all:base.length,unmarked:0,correct:0,incorrect:0};
+  counts.priorErrors=base.filter(r=>priorVotes.get(r.file)==='incorrect').length;
   for (const r of base) counts[verdictOf(r)]++;
   for (const btn of document.querySelectorAll('button[data-filter]')) {
     const value=btn.dataset.filter;
+    if (value==='priorErrors') btn.hidden=!Array.from(priorVotes.values()).includes('incorrect');
     btn.textContent=judgement[value]+' '+counts[value];
     btn.setAttribute('aria-pressed',String(filter===value));
   }
@@ -505,7 +522,7 @@ for (const suffix of ['','-bottom']) {
   };
 }
 window.addEventListener('storage',event=>{
-  if (event.key===null || event.key.startsWith(selectionPrefix) || event.key.startsWith(verdictPrefix)) {
+  if (event.key===null || event.key.startsWith(selectionPrefix) || event.key.startsWith(verdictPrefix) || (priorPrefix && event.key.startsWith(priorPrefix))) {
     loadReview(); render();
   }
 });
