@@ -2,11 +2,11 @@
 
 本项目移植自 **sojourners 的 TCHESS V2.0**，是供学习、对弈和复盘使用的非官方安卓版。支持从相册识别局面、手动摆子、引擎分析和棋谱管理。适用于 Android 8.0 及以上的 ARM64 手机和 x86_64 设备。[TCHESS 原项目](https://github.com/sojourners/public-Xiangqi) · [本次移植所用的上游版本](https://github.com/sojourners/public-Xiangqi/tree/3f2bfa8373d171509987aaa91f9b6f38efa998f5)
 
-**[下载安卓安装包 0.2.14](https://github.com/gaoqiangks/cchess/releases/download/v0.2.14/TCHESS-Android-0.2.14.apk)** · [版本说明与源码](https://github.com/gaoqiangks/cchess/releases/tag/v0.2.14)
+**[下载安卓安装包 0.2.15](https://github.com/gaoqiangks/cchess/releases/download/v0.2.15/TCHESS-Android-0.2.15.apk)** · [版本说明与源码](https://github.com/gaoqiangks/cchess/releases/tag/v0.2.15)
 
 安装后即可离线识图、摆子、同机双人对弈和管理棋谱。与电脑对弈或分析局面，需要先导入一次皮卡鱼官方棋力权重。[首次安装皮卡鱼棋力权重](#首次安装皮卡鱼棋力权重) · [来源与许可](#来源与许可)
 
-**识别实物棋盘和书封。** 从相册选图即可。遇到倾斜的实物棋盘，应用会沿棋盘线确认交点，逐枚转动棋子图像辨字。大块字幕盖住的位置会在编辑页用橙框提示核对。长截图里的书封小棋盘会从原图放大后再读一次。
+**识别实物棋盘和书封。** 从相册选图即可。遇到倾斜的实物棋盘，应用会沿棋盘线确认交点，逐枚转动棋子图像辨字。原识别流程得不到可导入的实拍局面时，应用会用 APK 内置的 RakuXQ 模型在手机上再读一次。大块字幕盖住的位置会在编辑页用橙框提示核对。长截图里的书封小棋盘会从原图放大后再读一次。
 
 **古谱和教学图。** 应用能读木刻古谱的正反字、黑白印刷棋子以及用图标画出的马、炮等棋子。古谱的河界宽度可以不同，应用用九宫斜线区分棋盘和书页边框。一张图中读到两盘时，可分别打开。
 
@@ -46,12 +46,13 @@
 
 ```powershell
 .\gradlew.bat :app:assembleDebug
+python tools/install_rakuxq_photo_models.py
 .\gradlew.bat :app:assembleRelease :app:lintRelease
 ```
 
 Linux 或 macOS 可使用 `./gradlew`。调试包在 `app/build/outputs/apk/debug/`。发布任务生成未签名的 APK，可以用自己的 Android 发布密钥和 `apksigner` 签名。GitHub Releases 提供已签名的安装包。
 
-构建前运行 `python tools/install_rakuxq_photo_models.py` 可加入实拍补识别所需的两份 ONNX 权重。脚本从固定的上游版本下载并验证 SHA-256。权重随该次本地构建打包，识图时在手机端离线推理。相册中的实拍棋盘在原识别流程未给出可导入局面时，可再通过四角定位、透视校正和棋子分类识别一次。
+构建发布包前，先运行模型安装脚本。脚本从固定的上游版本下载 RakuXQ 实拍补识别所需的两份 ONNX 权重，并核对 SHA-256。发布构建会再次核对两份权重并把它们打包进 APK。已下载的权重也可以通过 `--from-dir` 指定目录导入。装好后可直接离线识图。
 
 | 路径 | 内容 |
 | --- | --- |
@@ -76,6 +77,8 @@ adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.
 # 此时打开调试版，导入皮卡鱼官方权重，供下面的引擎用例使用。
 adb shell am instrument -w -e class org.tchess.mobile.PortTests,org.tchess.mobile.MobileWorkflowTests,org.tchess.mobile.InsetDiagramTest,org.tchess.mobile.RotatedPiecesTest,org.tchess.mobile.PrintedDiagramsTest,org.tchess.mobile.DiagramGlyphsTest org.tchess.mobile.test/android.test.InstrumentationTestRunner
 ```
+
+0.2.15 新增 RakuXQ 实拍补识别。在 Android 15 上复测同一批 33 张实拍照片，其中完整标注的 11 张，整盘正确数由 6 张增至 9 张。整批 454 张图片中，426 张得到通过棋规的主盘，27 张留作待核对草稿，1 张未读出。
 
 0.2.14 改进电子棋图上实心、空心棋子和简繁体字形的识别。第二页的 10 张原图共核对 900 个交点，0.2.13 错了 63 个，0.2.14 全部相符。4 张黑白开局谱的缩小压缩版和倒转版也逐格相符。筛选后的 454 张图中，422 张得到通过棋规的主盘，31 张保留为待核对草稿，1 张未读出。逐格核对与通过棋规分别统计。数字来自 Android 15 模拟器的相册导入测试。[电子棋图字形识别与复现方法](tools/diagram_glyphs/)
 
@@ -113,7 +116,7 @@ adb shell am instrument -w -e class org.tchess.mobile.PortTests,org.tchess.mobil
 
 ## 来源与许可
 
-- 实拍补识别移植自 [RakuXQ](https://github.com/rakulgt/rakuxq/tree/33d7117db1db9d66506cc500f0c0a1a713908198) 的本地 ONNX 流程。两份预训练模型由 [Chinese Chess Recognition](https://huggingface.co/spaces/yolo12138/Chinese_Chess_Recognition/tree/4bcaf91777effa645040ee76d008d45c2ffc03f3/onnx) 发布。[RakuXQ 代码许可](app/src/main/assets/licenses/RakuXQ-MIT.txt)
+- 实拍补识别移植自 RakuXQ 的本地 ONNX 流程。APK 内两份预训练模型由 Chinese Chess Recognition 发布，固定版本上游标注为 MIT。[RakuXQ 源码](https://github.com/rakulgt/rakuxq/tree/33d7117db1db9d66506cc500f0c0a1a713908198) · [代码许可](app/src/main/assets/licenses/RakuXQ-MIT.txt) · [模型来源与许可](app/src/main/assets/licenses/RakuXQ-Models-NOTICE.txt) · [模型校验值](tools/rakuxq_photo_models.json)
 
 - 实物棋子辨字使用 PaddleOCR 的中文 PP-OCRv3 识别模型，ONNX 文件由 RapidOCR 分发，采用 Apache License 2.0。模型随 APK 提供，在手机本地运行。[模型文件与校验值](https://huggingface.co/SWHL/RapidOCR/blob/main/PP-OCRv3/ch_PP-OCRv3_rec_infer.onnx) · [许可与来源说明](app/src/main/assets/licenses/PaddleOCR-NOTICE.txt)
 - 古谱、印刷谱和图标棋子的模型 `printed-pieces-v1.onnx` 为本项目训练，随应用离线运行。训练程序、逐格训练标注、图像来源和模型声明可在本仓库查看。[训练程序与标注](tools/printed_pieces/) · [模型声明](app/src/main/assets/licenses/PrintedPieces-NOTICE.txt)

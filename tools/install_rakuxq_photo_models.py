@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 from contextlib import closing
 from pathlib import Path
 import shutil
@@ -11,20 +12,7 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "app" / "src" / "main" / "assets" / "model"
-UPSTREAM = (
-    "https://huggingface.co/spaces/yolo12138/Chinese_Chess_Recognition/resolve/"
-    "4bcaf91777effa645040ee76d008d45c2ffc03f3/onnx/"
-)
-MODELS = (
-    (
-        "pose.onnx", "pose/4_v6-0301.onnx", "rakuxq-pose.onnx", 10704184,
-        "fbd895d40ab81b41b8188f881866485678b7871775821aa50cfe74004a1dc796",
-    ),
-    (
-        "layout.onnx", "layout_recognition/nano_v3-0319.onnx", "rakuxq-layout.onnx", 31101356,
-        "da66ba9809f15127f8ae729b1755e42ee61c100c4f9979ce0ef13602ac471298",
-    ),
-)
+MANIFEST = Path(__file__).with_name("rakuxq_photo_models.json")
 
 
 def matches(path, size, expected_hash):
@@ -37,20 +25,21 @@ def matches(path, size, expected_hash):
     return digest.hexdigest() == expected_hash
 
 
-def install(local_folder, source_name, upstream_path, asset_name, size, expected_hash):
-    asset = ASSETS / asset_name
+def install(local_folder, upstream, model):
+    asset = ASSETS / model["asset"]
+    size, expected_hash = model["size"], model["sha256"]
     if matches(asset, size, expected_hash):
         print(f"Verified {asset.name}")
         return
-    source = ((local_folder / source_name).open("rb") if local_folder else
-              urlopen(UPSTREAM + upstream_path + "?download=true", timeout=60))
+    source = ((local_folder / model["source"]).open("rb") if local_folder else
+              urlopen(upstream + model["path"] + "?download=true", timeout=60))
     with closing(source), tempfile.NamedTemporaryFile(dir=ASSETS, delete=False) as staging:
         staged = Path(staging.name)
         try:
             shutil.copyfileobj(source, staging, length=1024 * 1024)
             staging.close()
             if not matches(staged, size, expected_hash):
-                raise ValueError(f"Size or SHA-256 does not match for {asset_name}")
+                raise ValueError(f"Size or SHA-256 does not match for {asset.name}")
             staged.replace(asset)
         finally:
             staging.close()
@@ -62,8 +51,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--from-dir", type=Path, help="use existing pose.onnx and layout.onnx files")
     args = parser.parse_args()
-    for model in MODELS:
-        install(args.from_dir, *model)
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    upstream = f'{manifest["repository"]}/resolve/{manifest["revision"]}/'
+    for model in manifest["models"]:
+        install(args.from_dir, upstream, model)
 
 
 if __name__ == "__main__":

@@ -125,7 +125,7 @@ figcaption a,.caption-state { font-size:12px }
       <button type="button" data-filter="priorErrors" aria-pressed="false" hidden>上版标错</button>
     </div>
     <label>类型 <select id="cat"><option value="">全部类型</option></select></label>
-    <label>识别结果 <select id="status"><option value="">全部结果</option><option value="read">已通过棋规</option><option value="partial">待补草稿</option><option value="miss">未读出</option><option value="retry">未读出或待补草稿</option><option value="dual">一图双盘</option><option value="new">旧版未读出、新版读出</option><option value="verified">有参考标注</option><option value="errors">与参考标注有差异</option></select></label>
+    <label>识别结果 <select id="status"><option value="">全部结果</option><option value="read">已通过棋规</option><option value="partial">待补草稿</option><option value="miss">未读出</option><option value="retry">未读出或待补草稿</option><option value="dual">一图双盘</option><option value="new">本版新增正式局面</option><option value="changed">本次结果有变化</option><option value="verified">有参考标注</option><option value="errors">与参考标注有差异</option></select></label>
     <label>查找 <input id="find" type="search" placeholder="文件名或编号"></label>
   </div>
   <p class="hint">对照左右两图后，点「正确」或「错误」。可直接改选，再点已选按钮可撤回。标记保存在当前浏览器，也可随清单导出。</p>
@@ -233,6 +233,7 @@ function baseRows() {
     switch (state) {
       case '': return true;
       case 'new': return Boolean(r.fen && !r.previous);
+      case 'changed': return r.changed === true;
       case 'dual': return Boolean(r.alt || r.altDraft);
       case 'verified': return r.check !== 'sample';
       case 'errors': return r.check !== 'sample' && r.count > 0;
@@ -425,7 +426,17 @@ function showDetails(host,r) {
     if (r.errors) body.append(el('p','差异交点（导入视角） '+r.errors));
   }
   if (r.message && !r.draft) body.append(el('p',r.message));
-  if (r.previous) body.append(el('span',(document.documentElement.dataset.previousVersion || '上一版')+' 主盘结果'),el('code',r.previous,'fen'));
+  const oldPosition = r.previous || r.previousDraft;
+  if (oldPosition) {
+    const oldLabel = (previousVersion || '上一版') + (r.previous ? ' 主盘结果' : ' 主盘草稿');
+    body.append(el('span',oldLabel));
+    if (r.changed) {
+      const oldBoard = el('div',undefined,'reference board-box');
+      oldBoard.append(makeBoard(oldPosition,r.previousFlip,r.photoTurn,oldLabel));
+      body.append(oldBoard);
+    }
+    body.append(el('code',oldPosition,'fen'));
+  }
   if (!body.children.length) body.append(el('p',r.message || '本轮无可用的局面记录。'));
   host.append(body);
 }

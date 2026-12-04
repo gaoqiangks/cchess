@@ -7,8 +7,8 @@ android {
         applicationId 'org.tchess.mobile'
         minSdk 26
         targetSdk 35
-        versionCode 16
-        versionName '0.2.14'
+        versionCode 17
+        versionName '0.2.15'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
     }
@@ -24,4 +24,34 @@ android {
 dependencies {
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.24.3'
     implementation 'com.android.tools.build:apksig:9.2.1'
+}
+
+def modelManifest = rootProject.file('tools/rakuxq_photo_models.json')
+def photoModels = new groovy.json.JsonSlurper().parse(modelManifest).models
+def modelAssets = file('src/main/assets/model')
+def verifyReleasePhotoModels = tasks.register('verifyReleasePhotoModels') {
+    inputs.file(modelManifest)
+    inputs.files(photoModels.collect { new File(modelAssets, it.asset) })
+    doLast {
+        photoModels.each { model ->
+            File asset = new File(modelAssets, model.asset)
+            if (!asset.isFile() || asset.length() != model.size) {
+                throw new GradleException("${model.asset} is missing or incomplete. Run python tools/install_rakuxq_photo_models.py.")
+            }
+            def digest = java.security.MessageDigest.getInstance('SHA-256')
+            asset.withInputStream { input ->
+                byte[] buffer = new byte[1024 * 1024]
+                int count
+                while ((count = input.read(buffer)) != -1) {
+                    digest.update(buffer, 0, count)
+                }
+            }
+            if (digest.digest().encodeHex().toString() != model.sha256) {
+                throw new GradleException("${model.asset} has an unexpected SHA-256. Run python tools/install_rakuxq_photo_models.py.")
+            }
+        }
+    }
+}
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    dependsOn(verifyReleasePhotoModels)
 }
