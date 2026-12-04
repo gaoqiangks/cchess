@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="zh-CN" data-recognition-version="@@VERSION@@" data-previous-version="@@PREVIOUS_VERSION@@">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>棋局图片 · 逐图核对</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper:#f6f5f0; --card:#fffefb; --ink:#202b25; --muted:#506257;
+  --line:#d6dcd1; --green:#1c624f; --red:#a03c31;
+}
+* { box-sizing:border-box }
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.5 system-ui,"Microsoft YaHei",sans-serif }
+main { max-width:1220px; margin:auto; padding:25px clamp(12px,3.6vw,46px) 60px }
+h1,h2,p,figure { margin:0 }
+h1 { font-size:clamp(25px,3.2vw,37px); letter-spacing:-.04em; line-height:1.3 }
+a { color:var(--green); text-underline-offset:3px }
+button, input, select { font:inherit; color:inherit }
+button,select,input { border:1px solid #b8c3b8; border-radius:7px; padding:6px 10px; background:#fff }
+button { cursor:pointer }
+button:hover:enabled { border-color:#628175 }
+button:disabled { cursor:default; opacity:.45 }
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible { outline:3px solid #367e69; outline-offset:2px }
+button[hidden] { display:none }
+.mast,.toolbar,.view-tabs,.filters,.judgement-filter,.pager,.card-head,.card-foot,.votes,figcaption,.assets { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.mast,.toolbar,.card-head,.card-foot,figcaption { justify-content:space-between }
+.mast { align-items:flex-start; gap:12px; margin-bottom:16px }
+#summary,.hint,.file-meta,.caption-state,.detail,.empty-note { color:var(--muted) }
+#summary { margin-top:6px; font-size:14px }
+.assets { font-size:14px; gap:15px }
+.assets a[href=""] { display:none }
+.tools { border-block:1px solid var(--line); padding:13px 0 12px }
+.filters { margin-top:10px; gap:9px 14px }
+.filters label { display:inline-flex; align-items:center; gap:6px; font-size:14px }
+.filters select,.filters input { max-width:100%; min-width:0 }
+.filters input { width:170px }
+.view-tabs button[aria-pressed="true"],.judgement-filter button[aria-pressed="true"] { color:white; border-color:var(--green); background:var(--green) }
+.judgement-filter { gap:5px; font-size:14px }
+.hint { font-size:13px; margin:8px 0 0 }
+#notice { color:var(--green); margin-top:4px; font-size:14px }
+#notice:empty { display:none }
+.list-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin:15px 0 8px; font-size:14px }
+.pager { gap:7px; color:var(--muted); font-size:14px }
+.pager button { color:var(--ink) }
+#rows { display:grid; gap:17px }
+.card { scroll-margin:8px; border:1px solid var(--line); border-radius:12px; overflow:hidden; background:var(--card) }
+.card-head,.card-foot { padding:10px clamp(10px,1.7vw,19px) }
+.card-head { border-bottom:1px solid #e0e5dc; gap:5px 12px }
+.file-id { display:flex; gap:5px 10px; align-items:baseline; flex-wrap:wrap; min-width:0 }
+.file-id h2 { font-size:16px; font-weight:650; overflow-wrap:anywhere }
+.file-meta,.file-action { font-size:13px }
+.file-action { color:#805249; border-color:#d9cbc4; padding:3px 10px }
+.file-action.restore { color:var(--green) }
+.pair { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:stretch }
+figure { min-width:0; display:flex; flex-direction:column }
+figure+figure { border-left:1px solid var(--line) }
+figcaption { min-height:32px; padding:5px 12px; font-size:14px; border-bottom:1px solid #e6e8e1; background:#fafaf6 }
+figcaption strong { font-weight:650 }
+figcaption a,.caption-state { font-size:12px }
+.stage { height:clamp(310px,min(44vw,55vh),475px); padding:7px; min-width:0; min-height:0 }
+.source-stage { display:grid; place-items:center; background:#eeeee8; overflow:hidden }
+.source-stage a { display:block; width:100%; height:100%; min-height:0; cursor:zoom-in }
+.source-stage img { display:block; width:100%; height:100%; object-fit:contain }
+.board-stage { background:#f7f4e9; display:grid; align-items:stretch; justify-items:stretch; gap:7px }
+.board-stage.dual-x { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.board-stage.dual-y { grid-template-rows:repeat(2,minmax(0,1fr)) }
+.board-slot { margin:0; display:flex; flex-direction:column; align-items:stretch; justify-content:center; min-width:0; min-height:0 }
+.board-slot small { text-align:center; font-size:12px; color:var(--muted) }
+.board-box { min-width:0; min-height:0; flex:1; display:grid; place-items:center; grid-template: minmax(0,1fr)/minmax(0,1fr) }
+.board { display:block; width:100%; height:100%; object-fit:contain }
+.empty-note { align-self:center; justify-self:center; text-align:center; padding:8px; font-size:14px }
+.empty-note strong { display:block; color:var(--ink); margin-bottom:4px }
+.card-foot { border-top:1px solid var(--line); gap:7px 14px }
+.votes { gap:7px }
+.votes-label { margin-right:2px; font-size:14px; color:var(--muted) }
+.vote { min-height:38px; min-width:82px; font-weight:650; background:#fff }
+.vote.yes { color:var(--green); border-color:#9dbcae }
+.vote.no { color:var(--red); border-color:#cfaaa1 }
+.vote.yes[aria-pressed="true"] { background:var(--green); color:white; border-color:var(--green) }
+.vote.no[aria-pressed="true"] { background:var(--red); color:white; border-color:var(--red) }
+.vote .icon { display:inline-block; margin-right:4px }
+.card[data-verdict="correct"] .card-foot { background:#f1f7f1 }
+.card[data-verdict="incorrect"] .card-foot { background:#fcf2ee }
+.detail { margin:0; border-top:1px solid #ecede7; padding:4px clamp(10px,1.7vw,19px); font-size:13px }
+.detail summary { cursor:pointer; width:max-content; padding:3px 0; color:var(--green) }
+.detail-body { padding:4px 0 7px }
+.detail-body .reference { width:min(270px,100%); height:265px; margin:7px 0 }
+.fen { display:block; overflow-wrap:anywhere; font:13px/1.5 Consolas,monospace; margin:2px 0 8px; color:var(--ink); user-select:all }
+#bottom-pager { margin-top:16px; justify-content:center }
+@media (max-width:600px) {
+  main { padding:15px 8px 40px }
+  .assets,.toolbar,.filters { gap:7px }
+  .card-head,.card-foot { padding:7px 8px }
+  figcaption { padding:3px 5px; font-size:12px; gap:2px }
+  .caption-state,figcaption a,.board-slot small { font-size:10px }
+  .stage { height:clamp(177px,56vw,310px); padding:3px; gap:3px }
+  .file-id h2,.pager { font-size:13px }
+  .vote { min-width:72px; min-height:39px }
+  .filters input { width:135px }
+  .detail { padding-inline:8px }
+}
+</style>
+</head>
+<body><main>
+<header class="mast">
+  <div><h1>棋局图片识别核对</h1><p id="summary"></p></div>
+  <nav class="assets" aria-label="本地文件"><a href="@@APK@@">安卓安装包</a><a href="@@CSV@@">识别数据 CSV</a></nav>
+</header>
+<section class="tools" aria-label="核对与筛选">
+  <div class="toolbar">
+    <div class="view-tabs" role="group" aria-label="图片清单">
+      <button id="kept" type="button" aria-pressed="true">保留</button><button id="removed" type="button" aria-pressed="false">已删除</button>
+      <button id="undo" type="button" hidden>撤销删除</button>
+    </div>
+    <button id="export" type="button">导出当前清单</button>
+  </div>
+  <div class="filters">
+    <div class="judgement-filter" role="group" aria-label="按我的标记筛选">
+      <span>我的标记</span>
+      <button type="button" data-filter="all" aria-pressed="true">全部</button>
+      <button type="button" data-filter="unmarked" aria-pressed="false">未标记</button>
+      <button type="button" data-filter="correct" aria-pressed="false">正确</button>
+      <button type="button" data-filter="incorrect" aria-pressed="false">错误</button>
+    </div>
+    <label>类型 <select id="cat"><option value="">全部类型</option></select></label>
+    <label>识别结果 <select id="status"><option value="">全部结果</option><option value="read">已通过棋规</option><option value="partial">待补草稿</option><option value="miss">未读出</option><option value="retry">未读出或待补草稿</option><option value="dual">一图双盘</option><option value="new">旧版未读出、新版读出</option><option value="verified">有参考标注</option><option value="errors">与参考标注有差异</option></select></label>
+    <label>查找 <input id="find" type="search" placeholder="文件名或编号"></label>
+  </div>
+  <p class="hint">对照左右两图后，点「正确」或「错误」。可直接改选，再点已选按钮可撤回。标记保存在当前浏览器，也可随清单导出。</p>
+  <p id="notice" role="status"></p>
+</section>
+<div class="list-head"><span id="amount" aria-live="polite"></span><nav class="pager" aria-label="上方翻页"><button type="button" id="prev">上一页</button><span id="pg"></span><button type="button" id="next">下一页</button></nav></div>
+<section id="rows" aria-label="逐图对照"></section>
+<nav id="bottom-pager" class="pager" aria-label="下方翻页"><button type="button" id="prev-bottom">上一页</button><span id="pg-bottom"></span><button type="button" id="next-bottom">下一页</button></nav>
+</main>
+<script id="records" type="application/json">@@DATA@@</script>
+<script>
+'use strict';
+const data = JSON.parse(document.getElementById('records').textContent);
+const by = id => document.getElementById(id);
+const names = {read:'通过棋规', partial:'待补草稿', miss:'未读出', excluded:'本轮已排除'};
+const checks = {sample:'未逐格核对', visible:'只核对可辨交点', exact:'逐格一致', errors:'逐格有差异'};
+const judgement = {all:'全部', unmarked:'未标记', correct:'正确', incorrect:'错误'};
+const version = document.documentElement.dataset.recognitionVersion;
+const selectionPrefix = 'tchess.xiangqi-positions.review.v1/';
+const verdictPrefix = 'tchess.xiangqi-positions.verdict.v1/' + version + '/';
+const excluded = new Set(data.filter(r => r.state === 'excluded').map(r => r.file));
+const verdicts = new Map();
+const recentlyRemoved = [];
+const pageSize = 10;
+let removedView = false, filter = 'all', page = 0;
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function verdictOf(r) { return verdicts.get(r.file) || 'unmarked'; }
+function resultKey(r) {
+  // A verdict applies to this image and this particular reading, including both boards.
+  return JSON.stringify([r.state,r.fen,r.flip,r.turn,r.draft,r.alt,r.altFlip,r.altTurn,r.altDraft,r.direction,r.photoTurn || 0]);
+}
+function storedVerdict(raw,r) {
+  if (!raw) return null;
+  try {
+    const entry = JSON.parse(raw);
+    if (entry && entry.result === resultKey(r) && ['correct','incorrect'].includes(entry.vote)) return entry.vote;
+  } catch { /* A malformed entry only affects its own image. */ }
+  return null;
+}
+function loadReview() {
+  try {
+    for (const r of data) {
+      const previous = localStorage.getItem(selectionPrefix + r.file);
+      if (previous === '1' || (previous === null && r.state === 'excluded')) excluded.add(r.file);
+      else excluded.delete(r.file);
+      const saved = storedVerdict(localStorage.getItem(verdictPrefix + r.file),r);
+      if (saved) verdicts.set(r.file,saved); else verdicts.delete(r.file);
+    }
+  } catch { by('notice').textContent = '当前浏览器只保留本次标记，关闭前可导出清单。'; }
+}
+function announce(message, saved = true) {
+  by('notice').textContent = message + (saved ? '' : '。当前浏览器只保留本次操作，关闭前可导出清单。');
+}
+function latestRemoval() {
+  while (recentlyRemoved.length && !excluded.has(recentlyRemoved.at(-1))) recentlyRemoved.pop();
+  return recentlyRemoved.at(-1);
+}
+function changeReview(file, remove) {
+  let saved = true;
+  try { localStorage.setItem(selectionPrefix + file, remove ? '1' : '0'); } catch { saved = false; }
+  if (remove) { excluded.add(file); recentlyRemoved.push(file); } else excluded.delete(file);
+  announce((remove ? '已移除 ' : '已恢复 ') + file,saved);
+  render();
+}
+function baseRows() {
+  const category = by('cat').value, state = by('status').value;
+  const query = by('find').value.toLowerCase().trim();
+  const idQuery = /^#(\d+)$/.exec(query);
+  return data.filter(r => {
+    if (excluded.has(r.file) !== removedView || (category && r.cat !== category)) return false;
+    if (idQuery ? String(r.i) !== idQuery[1] : query && !r.file.toLowerCase().includes(query) && String(r.i) !== query) return false;
+    switch (state) {
+      case '': return true;
+      case 'new': return Boolean(r.fen && !r.previous);
+      case 'dual': return Boolean(r.alt || r.altDraft);
+      case 'verified': return r.check !== 'sample';
+      case 'errors': return r.check !== 'sample' && r.count > 0;
+      case 'retry': return r.state === 'miss' || r.state === 'partial';
+      default: return r.state === state;
+    }
+  });
+}
+function visibleRows(base = baseRows()) {
+  return filter === 'all' ? base : base.filter(r => verdictOf(r) === filter);
+}
+function csvFor(rows) {
+  const fields = [['编号','原图路径','类型','识别版本','识别结果','我的标记','参考标注核对','主盘 FEN 局面段','第二盘 FEN 局面段','主盘草稿','第二盘草稿']];
+  for (const r of rows) fields.push([r.i,r.file,r.cat,version,names[r.state],judgement[verdictOf(r)],checks[r.check],r.fen,r.alt,r.draft,r.altDraft]);
+  return '\uFEFF' + fields.map(row => row.map(v => '"' + String(v).replaceAll('"','""') + '"').join(',')).join('\r\n') + '\r\n';
+}
+by('export').onclick = () => {
+  const rows = visibleRows();
+  if (removedView || !rows.length) return;
+  const url = URL.createObjectURL(new Blob([csvFor(rows)],{type:'text/csv;charset=utf-8'}));
+  const link = el('a');
+  link.href = url; link.download = '待复测棋局清单.csv';
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url),60000);
+  announce('已导出 ' + rows.length + ' 张图片及当前标记。');
+};
+
+// Geometry uses the intersections, with file zero and rank zero at the black-side upper left.
+const glyphs = {k:'將',a:'士',b:'象',n:'馬',r:'車',c:'砲',p:'卒',K:'帥',A:'仕',B:'相',N:'馬',R:'車',C:'炮',P:'兵','?':'?'};
+function cellsOf(fen) {
+  if (!fen) return null;
+  const ranks = String(fen).trim().split(/\s+/)[0].split('/');
+  if (ranks.length !== 10) return null;
+  const cells = [];
+  for (const rank of ranks) {
+    const row = [];
+    for (const token of rank) {
+      if (/^[1-9]$/.test(token)) row.push(...Array(Number(token)).fill('.'));
+      else if (Object.hasOwn(glyphs,token)) row.push(token);
+      else return null;
+    }
+    if (row.length !== 9) return null;
+    cells.push(...row);
+  }
+  return cells;
+}
+function boardPoint(x,y,turn) {
+  if (turn === 1) return [9-y,x];
+  if (turn === 2) return [8-x,9-y];
+  if (turn === 3) return [y,8-x];
+  return [x,y];
+}
+function makeBoard(fen,flipped,photoTurn,label) {
+  const cells = cellsOf(fen);
+  if (!cells) return el('div','缺少可显示的局面','empty-note');
+  const turn = ((photoTurn || 0) + (flipped ? 2 : 0)) % 4;
+  const cols = turn % 2 ? 10 : 9, rows = turn % 2 ? 9 : 10;
+  const step = 50, w = cols * step, h = rows * step;
+  const canvas = el('canvas',undefined,'board');
+  canvas.width = w * 2; canvas.height = h * 2;
+  canvas.dataset.quarterTurns = turn;
+  canvas.setAttribute('role','img');
+  const count = cells.filter(k => k !== '.' && k !== '?').length;
+  canvas.setAttribute('aria-label',label + '，共 ' + count + ' 枚棋子');
+  canvas.textContent = label + ' ' + fen;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return el('div',fen,'fen');
+  ctx.scale(2,2);
+  ctx.fillStyle = '#efdcb8'; ctx.fillRect(0,0,w,h);
+  function xy(x,y) {
+    const p = boardPoint(x,y,turn);
+    return [(p[0]+.5)*step,(p[1]+.5)*step];
+  }
+  function line(ax,ay,bx,by) {
+    ctx.moveTo(...xy(ax,ay)); ctx.lineTo(...xy(bx,by));
+  }
+  ctx.strokeStyle = '#856746'; ctx.lineWidth = 1.3; ctx.beginPath();
+  for (let y=0;y<10;y++) line(0,y,8,y);
+  for (let x=0;x<9;x++) {
+    if (x===0 || x===8) line(x,0,x,9);
+    else { line(x,0,x,4); line(x,5,x,9); }
+  }
+  for (const y of [0,7]) { line(3,y,5,y+2); line(5,y,3,y+2); }
+  ctx.stroke();
+  ctx.lineWidth=1.8;
+  ctx.strokeRect(step*.5-4,step*.5-4,w-step+8,h-step+8);
+  ctx.lineWidth=1;
+  ctx.beginPath();
+  const marked = [[1,2],[7,2],[1,7],[7,7]];
+  for (const rank of [3,6]) for (let x=0;x<9;x+=2) marked.push([x,rank]);
+  for (const [x,y] of marked) for (const dx of [-1,1]) for (const dy of [-1,1]) {
+    if ((x===0 && dx<0) || (x===8 && dx>0)) continue;
+    line(x+dx*.18,y+dy*.07,x+dx*.07,y+dy*.07);
+    line(x+dx*.07,y+dy*.07,x+dx*.07,y+dy*.18);
+  }
+  ctx.stroke();
+  ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle='#94744b';
+  ctx.font='21px "KaiTi","STKaiti","SimSun",serif';
+  for (const [x,word] of [[2,'楚 河'],[6,'漢 界']]) {
+    ctx.save(); ctx.translate(...xy(x,4.5));
+    if (turn % 2) ctx.rotate(Math.PI/2);
+    ctx.fillText(word,0,0); ctx.restore();
+  }
+  function circle(x,y,r,fill,stroke,width) {
+    ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI);
+    if (fill) { ctx.fillStyle=fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle=stroke; ctx.lineWidth=width; ctx.stroke(); }
+  }
+  for (let i=0;i<cells.length;i++) {
+    const p=cells[i];
+    if (p==='.') continue;
+    const [x,y]=xy(i%9,Math.floor(i/9));
+    const ink = p==='?' ? '#79653e' : p===p.toUpperCase() ? '#a73025' : '#252d29';
+    circle(x,y+1.1,20.8,'#bf9f70',null,0);
+    circle(x,y,20.3,'#fff0cf','#b49567',1.2);
+    circle(x,y,17.7,null,ink,.95);
+    ctx.fillStyle=ink; ctx.font='bold 29px "KaiTi","STKaiti","SimSun",serif';
+    ctx.fillText(glyphs[p],x,y+1);
+  }
+  return canvas;
+}
+function imageFigure(r,firstOnPage) {
+  const figure=el('figure');
+  const caption=el('figcaption');
+  caption.append(el('strong','原图'));
+  const open=el('a','查看大图 ↗');
+  open.href=r.image; open.target='_blank'; open.rel='noopener';
+  open.setAttribute('aria-label','查看大图 ' + r.file);
+  caption.append(open);
+  const stage=el('div',undefined,'stage source-stage');
+  const link=el('a'); link.href=r.image; link.target='_blank'; link.rel='noopener';
+  const img=el('img'); img.alt='原图 ' + r.file; img.loading=firstOnPage?'eager':'lazy'; img.decoding='async'; img.src=r.image;
+  link.append(img); stage.append(link); figure.append(caption,stage);
+  return figure;
+}
+function boardParts(r) {
+  const dual=Boolean(r.alt || r.altDraft), horizontal=r.direction==='左 / 右';
+  const parts=[{fen:r.fen || r.draft,flip:r.flip,draft:Boolean(r.draft),where:dual?(horizontal?'左侧棋盘':'上方棋盘'):''}];
+  if (dual) parts.push({fen:r.alt || r.altDraft,flip:r.altFlip,draft:Boolean(r.altDraft),where:horizontal?'右侧棋盘':'下方棋盘'});
+  return parts;
+}
+function resultFigure(r) {
+  const figure=el('figure');
+  const parts=boardParts(r), dual=parts.length===2;
+  const caption=el('figcaption');
+  const state = dual && parts.some(b=>b.draft) ? '含待补草稿' : names[r.state];
+  caption.append(el('strong','识别局面'),el('span',state,'caption-state'));
+  const stage=el('div',undefined,'stage board-stage');
+  if (dual) stage.classList.add(r.direction==='左 / 右'?'dual-x':'dual-y');
+  for (const p of parts) {
+    if (!p.fen) {
+      const empty=el('div',undefined,'empty-note');
+      empty.append(el('strong',r.state==='excluded'?'本轮未复测':'未读出局面'));
+      if (r.message) empty.append(el('span',r.message));
+      stage.append(empty);
+      continue;
+    }
+    const slot=el('div',undefined,'board-slot');
+    if (dual) slot.append(el('small',p.where+(p.draft?' · 草稿':'')));
+    const box=el('div',undefined,'board-box');
+    box.append(makeBoard(p.fen,p.flip,r.photoTurn,(p.where || '主盘') + (p.draft?'草稿':'识别结果')));
+    slot.append(box); stage.append(slot);
+  }
+  figure.append(caption,stage); return figure;
+}
+function showDetails(host,r) {
+  const body=el('div',undefined,'detail-body');
+  const parts=boardParts(r);
+  for (const [i,p] of parts.entries()) {
+    if (!p.fen) continue;
+    if (p.draft) {
+      const problem=i===0?r.message:r.altProblem;
+      if (problem) body.append(el('p',(p.where || '草稿') + ' · ' + problem));
+    } else {
+      const side=(i===0?r.turn:r.altTurn)==='b'?'黑':'红';
+      body.append(el('span',(p.where || '主盘') + ' · ' + side + '方行棋'),el('code',p.fen,'fen'));
+    }
+  }
+  if (r.manual) {
+    body.append(el('p','参考标注 · '+checks[r.check]+'，已核对 '+r.checked+' 个交点，差异 '+r.count+' 格。'));
+    const reference=el('div',undefined,'reference board-box');
+    reference.append(makeBoard(r.manual,r.flip,r.photoTurn,'参考标注'));
+    body.append(reference,el('code',r.manual,'fen'));
+    if (r.errors) body.append(el('p','差异交点（导入视角） '+r.errors));
+  }
+  if (r.message && !r.draft) body.append(el('p',r.message));
+  if (r.previous) body.append(el('span',(document.documentElement.dataset.previousVersion || '上一版')+' 主盘结果'),el('code',r.previous,'fen'));
+  if (!body.children.length) body.append(el('p',r.message || '本轮无可用的局面记录。'));
+  host.append(body);
+}
+
+function updateCardVote(article,r) {
+  const current=verdictOf(r);
+  article.dataset.verdict=current;
+  for (const button of article.querySelectorAll('button[data-vote]')) {
+    button.setAttribute('aria-pressed',String(button.dataset.vote===current));
+  }
+}
+function focusNear(selector,index) {
+  const nodes=by('rows').querySelectorAll(selector);
+  (nodes[Math.min(index,nodes.length-1)] || by(removedView?'removed':'kept')).focus({preventScroll:true});
+}
+function mark(r,choice,article) {
+  const next=verdictOf(r)===choice?'unmarked':choice;
+  let saved=true;
+  try {
+    const key=verdictPrefix+r.file;
+    if (next==='unmarked') localStorage.removeItem(key);
+    else localStorage.setItem(key,JSON.stringify({vote:next,result:resultKey(r)}));
+  } catch { saved=false; }
+  if (next==='unmarked') verdicts.delete(r.file); else verdicts.set(r.file,next);
+  announce('#'+r.i+(next==='unmarked'?' 已撤回标记':' 已标为'+judgement[next]),saved);
+  if (filter!=='all' && filter!==next) {
+    const index=Array.from(by('rows').children).indexOf(article);
+    render();
+    focusNear('button[data-vote="'+choice+'"]',index);
+  } else {
+    // Keep the card, open details, keyboard focus and scroll position while correcting a click.
+    updateCardVote(article,r);
+    updateControls(baseRows());
+  }
+}
+function card(r,firstOnPage) {
+  const article=el('article',undefined,'card');
+  article.dataset.id=r.i;
+  const head=el('header',undefined,'card-head'), id=el('div',undefined,'file-id');
+  id.append(el('span','#'+r.i,'file-meta'),el('h2',r.file.split('/').pop()),el('span',r.cat,'file-meta'));
+  const fileAction=el('button',removedView?'恢复':'删除','file-action'+(removedView?' restore':''));
+  fileAction.type='button';
+  fileAction.setAttribute('aria-label',fileAction.textContent+' '+r.file);
+  fileAction.onclick=()=>{
+    const index=Array.from(by('rows').children).indexOf(article);
+    changeReview(r.file,!removedView);
+    focusNear('.file-action',index);
+  };
+  head.append(id,fileAction);
+  const pair=el('div',undefined,'pair');
+  pair.append(imageFigure(r,firstOnPage),resultFigure(r));
+  const foot=el('div',undefined,'card-foot'), controls=el('div',undefined,'votes');
+  controls.setAttribute('role','group'); controls.setAttribute('aria-label','#'+r.i+' 的核对结论');
+  controls.append(el('span','我的判断','votes-label'));
+  for (const [value,style,icon] of [['correct','yes','✓'],['incorrect','no','×']]) {
+    const button=el('button',undefined,'vote '+style);
+    button.type='button'; button.dataset.vote=value;
+    const symbol=el('span',icon,'icon'); symbol.setAttribute('aria-hidden','true');
+    button.append(symbol,document.createTextNode(judgement[value]));
+    button.onclick=()=>mark(r,value,article);
+    controls.append(button);
+  }
+  foot.append(controls);
+  if (r.alt || r.altDraft) foot.append(el('span','两盘合并标记','file-meta'));
+  const details=el('details',undefined,'detail');
+  details.append(el('summary','识别详情'));
+  details.addEventListener('toggle',()=>{
+    if (details.open && details.children.length===1) showDetails(details,r);
+  });
+  article.append(head,pair,foot,details);
+  updateCardVote(article,r);
+  return article;
+}
+function updateControls(base, rows=visibleRows(base)) {
+  const counts={all:base.length,unmarked:0,correct:0,incorrect:0};
+  for (const r of base) counts[verdictOf(r)]++;
+  for (const btn of document.querySelectorAll('button[data-filter]')) {
+    const value=btn.dataset.filter;
+    btn.textContent=judgement[value]+' '+counts[value];
+    btn.setAttribute('aria-pressed',String(filter===value));
+  }
+  by('amount').textContent='共 '+rows.length+' 张';
+  const pages=Math.max(1,Math.ceil(rows.length/pageSize));
+  for (const suffix of ['','-bottom']) {
+    by('pg'+suffix).textContent=(page+1)+' / '+pages;
+    by('prev'+suffix).disabled=page===0; by('next'+suffix).disabled=page+1>=pages;
+  }
+  by('kept').textContent='保留 '+(data.length-excluded.size); by('removed').textContent='已删除 '+excluded.size;
+  by('kept').setAttribute('aria-pressed',String(!removedView)); by('removed').setAttribute('aria-pressed',String(removedView));
+  by('undo').hidden=!latestRemoval(); by('export').hidden=removedView; by('export').disabled=!rows.length;
+  by('export').textContent='导出当前清单（'+rows.length+' 张）';
+}
+function render() {
+  const base=baseRows(), rows=visibleRows(base);
+  page=Math.max(0,Math.min(page,Math.ceil(rows.length/pageSize)-1));
+  const fragment=document.createDocumentFragment();
+  for (const [index,r] of rows.slice(page*pageSize,(page+1)*pageSize).entries()) fragment.append(card(r,index===0));
+  if (!rows.length) fragment.append(el('p','当前筛选条件下没有图片。','empty-note'));
+  by('rows').replaceChildren(fragment); updateControls(base,rows);
+}
+function resetPage() { page=0; render(); }
+by('undo').onclick=()=>{const file=latestRemoval(); if (file) changeReview(file,false);};
+by('kept').onclick=()=>{removedView=false; resetPage();};
+by('removed').onclick=()=>{removedView=true; resetPage();};
+for (const btn of document.querySelectorAll('button[data-filter]')) {
+  btn.onclick=()=>{filter=btn.dataset.filter; resetPage();};
+}
+by('cat').onchange=by('status').onchange=by('find').oninput=resetPage;
+for (const suffix of ['','-bottom']) {
+  for (const [key,step] of [['prev',-1],['next',1]]) by(key+suffix).onclick=()=>{
+    page+=step; render(); by('amount').scrollIntoView({block:'start'});
+  };
+}
+window.addEventListener('storage',event=>{
+  if (event.key===null || event.key.startsWith(selectionPrefix) || event.key.startsWith(verdictPrefix)) {
+    loadReview(); render();
+  }
+});
+const tested=data.filter(r=>r.state!=='excluded');
+for (const category of new Set(data.map(r=>r.cat).filter(Boolean))) by('cat').append(new Option(category,category));
+const legal=tested.filter(r=>r.fen).length, drafts=tested.filter(r=>r.state==='partial').length;
+by('summary').textContent=version+' · 复测 '+tested.length+' 张，通过棋规 '+legal+' 张，待补草稿 '+drafts+' 张，未读出 '+(tested.length-legal-drafts)+' 张。';
+loadReview(); render();
+</script>
+</body>
+</html>
