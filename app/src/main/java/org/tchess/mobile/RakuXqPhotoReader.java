@@ -6,7 +6,9 @@ import ai.onnxruntime.OrtException;
 import ai.onnxruntime.OrtSession;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.ColorSpace;
 import android.graphics.Matrix;
+import android.os.Build;
 import java.io.File;
 import java.io.IOException;
 import java.nio.FloatBuffer;
@@ -99,10 +101,8 @@ final class RakuXqPhotoReader implements AutoCloseable {
   synchronized Result read(Bitmap bitmap) throws IOException, OrtException {
     if (pose == null) pose = open("rakuxq-pose.onnx");
     if (layout == null) layout = open("rakuxq-layout.onnx");
-    int width = bitmap.getWidth(), height = bitmap.getHeight();
-    int[] pixels = new int[width * height];
-    bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
-    Photo image = new Photo(width, height, pixels);
+    Photo image = modelPixels(bitmap);
+    int width = image.width, height = image.height;
 
     Pose bestPose = locate(image, 1.25);
     if (height < width * 1.5 || bestPose == null || extendsOutside(image, bestPose.corners)) {
@@ -139,6 +139,32 @@ final class RakuXqPhotoReader implements AutoCloseable {
     boolean trustedRecovery = recovery && zeroWarnings == 1 && selected.penalty == 0
         && confidence >= .30f && selected.minimumOccupied >= .45f && selected.meanOccupied >= .85;
     return resolve(selected, confidence, trustedRecovery);
+  }
+
+  private static Photo modelPixels(Bitmap bitmap) {
+    int width = bitmap.getWidth(), height = bitmap.getHeight();
+    int[] pixels = new int[width * height];
+    // OpenCV feeds encoded RGB values to the upstream models. Android's getPixels converts to
+    // sRGB, so reinterpret a copy of color-profiled input without altering the displayed image.
+    ColorSpace profile = bitmap.getColorSpace();
+    Bitmap.Config format = bitmap.getConfig();
+    if (Build.VERSION.SDK_INT >= 29 && profile != null && !profile.isSrgb()
+        && format != null && format != Bitmap.Config.HARDWARE) {
+      Bitmap samples = bitmap.copy(format, false);
+      if (samples != null) {
+        try {
+          samples.setColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
+          samples.getPixels(pixels, 0, width, 0, 0, width, height);
+          return new Photo(width, height, pixels);
+        } catch (IllegalArgumentException ignored) {
+          // Some extended-range storage formats cannot be reinterpreted as sRGB.
+        } finally {
+          samples.recycle();
+        }
+      }
+    }
+    bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+    return new Photo(width, height, pixels);
   }
 
   private Pose locate(Photo image, double padding) throws IOException, OrtException {
