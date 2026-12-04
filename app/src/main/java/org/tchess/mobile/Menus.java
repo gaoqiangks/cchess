@@ -806,7 +806,7 @@ final class Menus {
 
   private void help() {
     list(
-        "TCHESS 安卓移植版 0.2.4",
+        "TCHESS 安卓移植版 0.2.5",
         new String[] {"手机操作说明", "桌面版使用手册", "原项目及版本更新", "开源许可与权重说明"},
         () ->
             ui.message(

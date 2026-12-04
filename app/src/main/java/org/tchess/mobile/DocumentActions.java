@@ -957,37 +957,49 @@ final class DocumentActions {
   }
 
   void myRecords() {
+    LinearLayout content = a.ui.col();
+    ListView list = new ListView(a);
+    content.addView(list, -1, -2);
+    AlertDialog dialog =
+        new AlertDialog.Builder(a)
+            .setTitle("我的棋谱")
+            .setView(content)
+            .setNegativeButton("关闭", null)
+            .show();
     if (a.records.auto(a.session.id)) autosave(a.parentGame == null ? a.game : a.parentGame);
     a.job(
         RecordCatalog.writer,
-        "正在读取我的棋谱",
+        null,
         this::allRecords,
         rows -> {
+          if (!dialog.isShowing()) return;
           if (rows.isEmpty()) {
-            a.ui.message("我的棋谱", "还没有保存的棋谱。点棋盘下方的「存谱」即可加入。");
+            TextView hint = a.ui.label("还没有保存的棋谱。点棋盘下方的「存谱」即可加入。", 16, Ui.INK);
+            int inset = a.ui.d(24);
+            hint.setPadding(inset, a.ui.d(12), inset, a.ui.d(12));
+            content.removeView(list);
+            content.addView(hint, -1, -2);
             return;
           }
           String[] names = rows.stream().map(e -> e.name).toArray(String[]::new);
-          AlertDialog dialog =
-              new AlertDialog.Builder(a)
-                  .setTitle("我的棋谱")
-                  .setItems(names, (v, i) -> open(rows.get(i).uri))
-                  .setNegativeButton("关闭", null)
-                  .show();
-          dialog
-              .getListView()
-              .setOnItemLongClickListener(
-                  (parent, view, position, itemId) -> {
-                    Entry entry = rows.get(position);
-                    String id = a.records.bind(entry.uri, UUID.randomUUID().toString());
-                    boolean enabled = a.records.auto(id);
-                    dialog.dismiss();
-                    a.ui.choose(
-                        entry.name,
-                        new String[] {enabled ? "关闭此棋谱自动保存" : "开启此棋谱自动保存"},
-                        i -> setAuto(id, !enabled));
-                    return true;
-                  });
+          list.setAdapter(new ArrayAdapter<>(a, android.R.layout.simple_list_item_1, names));
+          list.setOnItemClickListener(
+              (parent, view, position, itemId) -> {
+                dialog.dismiss();
+                open(rows.get(position).uri);
+              });
+          list.setOnItemLongClickListener(
+              (parent, view, position, itemId) -> {
+                Entry entry = rows.get(position);
+                String id = a.records.bind(entry.uri, UUID.randomUUID().toString());
+                boolean enabled = a.records.auto(id);
+                dialog.dismiss();
+                a.ui.choose(
+                    entry.name,
+                    new String[] {enabled ? "关闭此棋谱自动保存" : "开启此棋谱自动保存"},
+                    i -> setAuto(id, !enabled));
+                return true;
+              });
         });
   }
 

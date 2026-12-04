@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.*;
 import android.test.InstrumentationTestCase;
 import android.view.*;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
 import java.io.*;
 import java.util.List;
@@ -617,6 +618,53 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
       if (id[0] != null) a.records.setAuto(id[0], false);
       RecordCatalog.writer.submit(() -> {}).get();
       if (saved != null) saved.delete();
+    }
+  }
+
+  private AccessibilityNodeInfo dialogText(String label) throws InterruptedException {
+    long end = SystemClock.elapsedRealtime() + 5000;
+    do {
+      AccessibilityNodeInfo root = getInstrumentation().getUiAutomation().getRootInActiveWindow();
+      if (root != null)
+        for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText(label))
+          if (label.contentEquals(node.getText() == null ? "" : node.getText())
+              || label.contentEquals(
+                  node.getContentDescription() == null ? "" : node.getContentDescription()))
+            return node;
+      Thread.sleep(40);
+    } while (SystemClock.elapsedRealtime() < end);
+    throw new AssertionError("未在当前窗口找到：" + label);
+  }
+
+  public void testMyRecordsCanCloseWhileStorageIsBusy() throws Exception {
+    initial();
+    File sample = File.createTempFile("棋谱列表验证-", ".txq", a.session.library);
+    CountDownLatch resume = new CountDownLatch(1);
+    try {
+      Records.saveNamed(new Game(Position.START), "棋谱列表验证", "txq", sample);
+      a.records.setAuto(a.session.id, false);
+      RecordCatalog.writer.submit(() -> resume.await(20, TimeUnit.SECONDS));
+      ui(
+          () -> {
+            a.files.myRecords();
+            return true;
+          });
+      dialogText("我的棋谱");
+      assertTrue(dialogText("关闭").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      waitFor(a::hasWindowFocus);
+      resume.countDown();
+      RecordCatalog.writer.submit(() -> {}).get(10, TimeUnit.SECONDS);
+      getInstrumentation().waitForIdleSync();
+      assertTrue("读取结束后不应重新弹出列表", ui(a::hasWindowFocus));
+
+      click("菜单");
+      assertTrue(dialogText("我的棋谱").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      assertTrue(dialogText(sample.getName()).performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      waitFor(() -> Uri.fromFile(sample).toString().equals(a.session.uri));
+    } finally {
+      resume.countDown();
+      a.records.moved(Uri.fromFile(sample), null);
+      sample.delete();
     }
   }
 
