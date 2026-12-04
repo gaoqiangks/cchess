@@ -6,6 +6,7 @@ import java.util.*;
 import org.json.*;
 
 final class Preferences {
+  static final int MAX_HINT_PLIES = 20;
   final SharedPreferences data;
   private final Context context;
 
@@ -24,6 +25,10 @@ final class Preferences {
 
   int number(String k, int d) {
     return data.getInt(k, d);
+  }
+
+  int hintPlies() {
+    return Math.max(1, Math.min(MAX_HINT_PLIES, number("hintPlies", 3)));
   }
 
   void set(String k, int v) {

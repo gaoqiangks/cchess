@@ -62,9 +62,12 @@ public final class MainActivity extends Activity {
   private final Set<String> excluded = new LinkedHashSet<>();
   private final Runnable saveJob = this::persist;
   private final Runnable infoPaint = this::paintInfo;
+  private static final long ANALYSIS_REFRESH_MS = 140;
 
   private void paintInfo() {
     if (foreground && !editing) {
+      lastPaint = SystemClock.elapsedRealtime();
+      drawBoard();
       updateStatus();
       if (tab == 1) drawPanel();
     }
@@ -539,28 +542,20 @@ public final class MainActivity extends Activity {
     board.targets =
         (!editing && selected >= 0) ? game.pos().targets(selected) : Collections.emptyList();
     board.lastMove = editing || game.node().getMove() == null ? "" : game.node().getMove();
-    List<String> branches = new ArrayList<>(),
-        hints = new ArrayList<>(),
-        replies = new ArrayList<>();
-    if (!editing) {
-      if (game.node().getList().size() > 1)
-        for (ManualRecord m : game.node().getList()) branches.add(m.getMove());
-      for (Engine.Info info : lines.values()) {
-        String[] pv = info.pv.split(" ");
-        if (validMove(pv[0])) {
-          hints.add(pv[0]);
-          replies.add(pv.length > 1 && validMove(pv[1]) ? pv[1] : "");
-        }
+    List<MoveArrow> branches = new ArrayList<>();
+    if (!editing && prefs.flag("showBranches", true) && game.node().getList().size() > 1) {
+      int index = 1;
+      for (ManualRecord m : game.node().getList()) {
+        if (board.position.legal(m.getMove())) branches.add(MoveArrow.branch(m.getMove(), index));
+        index++;
       }
     }
     board.branches = branches;
-    board.hints = hints;
-    board.replies = replies;
+    board.hints =
+        editing || !prefs.flag("hints", true)
+            ? Collections.emptyList()
+            : MoveArrow.recommendations(board.position, lines.values(), prefs.hintPlies());
     board.invalidate();
-  }
-
-  private static boolean validMove(String s) {
-    return s != null && s.matches("[a-i][0-9][a-i][0-9]");
   }
 
   private void drawPanel() {
@@ -739,17 +734,6 @@ public final class MainActivity extends Activity {
     content.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
     if (game.ply() > 1)
       list.setSelection(Math.max(0, (game.ply() + (blackFirst ? 1 : 0) + 1) / 2 - 1));
-  }
-
-  List<String> pvMoves(String raw, int limit) {
-    Position p = game.pos();
-    ArrayList<String> names = new ArrayList<>();
-    for (String move : raw.split(" ")) {
-      if (names.size() >= limit || !p.legal(move)) break;
-      names.add(p.notation(move));
-      p = p.after(move);
-    }
-    return names;
   }
 
   static String score(Integer s) {
@@ -1018,14 +1002,12 @@ public final class MainActivity extends Activity {
             lines.put(value.line, value);
             if (value.line == 1 && !value.pv.isEmpty()) lastSuggestion = value.pv.split(" ")[0];
             if (!foreground) return;
-            long now = SystemClock.elapsedRealtime();
-            if (now - lastPaint > 140) {
-              lastPaint = now;
-              drawBoard();
-              infoPaint.run();
+            long elapsed = SystemClock.elapsedRealtime() - lastPaint;
+            main.removeCallbacks(infoPaint);
+            if (elapsed >= ANALYSIS_REFRESH_MS) {
+              paintInfo();
             } else {
-              main.removeCallbacks(infoPaint);
-              main.postDelayed(infoPaint, 150);
+              main.postDelayed(infoPaint, ANALYSIS_REFRESH_MS - elapsed);
             }
           }
 

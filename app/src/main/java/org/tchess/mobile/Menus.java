@@ -733,9 +733,13 @@ final class Menus {
   private void colors() {
     Ui.Form f = ui.new Form("箭头配色与棋子阴影");
     CheckBox hints = f.check("显示棋步提示箭头", p.flag("hints", true));
+    EditText depth = f.number("每条线路提示几招（1–" + Preferences.MAX_HINT_PLIES + "）", p.hintPlies());
+    depth.setContentDescription("每条线路提示几招");
+    f.caption("双方每走一步算一招。多线路时，2·3 表示第 2 条线路的第 3 招。");
+    CheckBox nums = f.check("显示箭头序号", p.flag("arrowNumbers", true));
     CheckBox shadow = f.check("显示棋子阴影", p.flag("shadow", true));
     String[] keys = {"First", "Reply", "Branch"},
-        labels = {"推荐第一着", "推荐应着", "棋谱分支"},
+        labels = {"行棋方（奇数招）", "对方（偶数招）", "棋谱分支"},
         defaults = {"#367869", "#78577e", "#a14d32"};
     EditText[] colors = new EditText[3], inks = new EditText[3], opacity = new EditText[3];
     for (int i = 0; i < 3; i++) {
@@ -754,7 +758,6 @@ final class Menus {
                 opacity[row].setText("72");
               }));
     }
-    CheckBox nums = f.check("显示箭头序号", p.flag("arrowNumbers", true));
     EditText angle = f.number("阴影角度（度）", p.number("shadowAngle", 45)),
         length = f.number("阴影长度 %", p.number("shadowLength", 10)),
         size = f.number("阴影大小 %", p.number("shadowSize", 95));
@@ -769,6 +772,7 @@ final class Menus {
             }));
     f.show(
         () -> {
+          int hintPlies = f.value(depth, 1, Preferences.MAX_HINT_PLIES);
           int[] alphas = new int[3];
           for (int i = 0; i < 3; i++) {
             for (EditText field : new EditText[] {colors[i], inks[i]})
@@ -785,6 +789,7 @@ final class Menus {
             p.set("opacity" + keys[i], alphas[i]);
           }
           p.set("arrowNumbers", nums.isChecked());
+          p.set("hintPlies", hintPlies);
           p.set("hints", hints.isChecked());
           p.set("shadow", shadow.isChecked());
           p.set("shadowAngle", direction);
@@ -806,7 +811,7 @@ final class Menus {
 
   private void help() {
     list(
-        "TCHESS 安卓移植版 0.2.5",
+        "TCHESS 安卓移植版 0.2.6",
         new String[] {"手机操作说明", "桌面版使用手册", "原项目及版本更新", "开源许可与权重说明"},
         () ->
             ui.message(

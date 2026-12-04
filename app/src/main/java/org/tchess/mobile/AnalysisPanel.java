@@ -112,7 +112,8 @@ final class AnalysisPanel extends ScrollView {
       wasCompact = compact;
       int space = info.pv.indexOf(' ');
       first = space < 0 ? info.pv : info.pv.substring(0, space);
-      List<String> moves = a.pvMoves(info.pv, compact ? 4 : Integer.MAX_VALUE);
+      List<String> moves =
+          a.game.pos().variationMoves(info.pv, compact ? 4 : Integer.MAX_VALUE, true);
       int count = (moves.size() + 3) / 4;
       while (grid.getChildCount() < count) {
         LinearLayout row = ui.row();

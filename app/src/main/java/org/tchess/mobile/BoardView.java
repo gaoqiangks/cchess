@@ -24,9 +24,7 @@ final class BoardView extends View {
   BitSet reviewSquares;
   boolean flipped;
   String lastMove = "";
-  List<String> hints = Collections.emptyList(),
-      replies = Collections.emptyList(),
-      branches = Collections.emptyList();
+  List<MoveArrow> hints = Collections.emptyList(), branches = Collections.emptyList();
   List<Integer> targets = Collections.emptyList();
   private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
   private static final Typeface PIECE_FONT = Typeface.create("serif", Typeface.BOLD);
@@ -218,13 +216,7 @@ final class BoardView extends View {
       if (position.at(i) == ' ') c.drawCircle(x(i), y(i), step * .095f, p);
       else corners(c, i, 0xff458573, .46f);
     }
-    if (prefs.flag("showBranches", true))
-      for (int i = branches.size() - 1; i >= 0; i--) arrow(c, branches.get(i), "Branch", i + 1);
-    if (prefs.flag("hints", true))
-      for (int i = hints.size() - 1; i >= 0; i--) {
-        if (i < replies.size()) arrow(c, replies.get(i), "Reply", i + 1);
-        arrow(c, hints.get(i), "First", i + 1);
-      }
+    drawArrows(c);
     if (dragging && downSquare >= 0 && position.at(downSquare) != ' ') {
       int to = hit(fingerX, fingerY);
       if (to >= 0 && to != downSquare) corners(c, to, Ui.GREEN, .44f);
@@ -281,9 +273,85 @@ final class BoardView extends View {
       }
   }
 
-  private void arrow(Canvas c, String m, String kind, int number) {
-    if (m.length() != 4) return;
-    int from = Position.square(m, 0), to = Position.square(m, 2);
+  private void drawArrows(Canvas c) {
+    if (step <= 0 || hints.isEmpty() && branches.isEmpty()) return;
+    List<MoveArrow> arrows = new ArrayList<>(hints.size() + branches.size());
+    arrows.addAll(hints);
+    arrows.addAll(branches);
+    for (int i = arrows.size() - 1; i >= 0; i--) arrow(c, arrows.get(i));
+    if (!prefs.flag("arrowNumbers", true)) return;
+
+    // Reserve space for the main variation first. Paint its numbers above any crowded paths.
+    List<RectF> badges = new ArrayList<>(arrows.size());
+    Region occupied = new Region(), intersection = new Region();
+    Rect pixels = new Rect();
+    for (MoveArrow move : arrows) {
+      RectF badge = badgeBounds(move, occupied, intersection, pixels);
+      badge.roundOut(pixels);
+      occupied.op(pixels, Region.Op.UNION);
+      badges.add(badge);
+    }
+    for (int i = arrows.size() - 1; i >= 0; i--) {
+      MoveArrow move = arrows.get(i);
+      RectF badge = badges.get(i);
+      float bx = badge.centerX(), by = badge.centerY(), radius = badge.height() / 2;
+      p.setColor(arrowColor(move.kind));
+      float dx = x(move.to) - x(move.from), dy = y(move.to) - y(move.from);
+      float along = ((bx - x(move.from)) * dx + (by - y(move.from)) * dy) / (dx * dx + dy * dy);
+      p.setStrokeWidth(step * .04f);
+      c.drawLine(x(move.from) + along * dx, y(move.from) + along * dy, bx, by, p);
+      c.drawRoundRect(badge, radius, radius, p);
+      text(
+          c,
+          move.label,
+          bx,
+          by,
+          .235f,
+          Color.parseColor(prefs.text("ink" + move.kind, "#FFFFFF")),
+          Typeface.DEFAULT_BOLD);
+    }
+  }
+
+  private static final float[] BADGE_FRACTIONS = {.50f, .34f, .66f, .23f, .77f};
+  private static final float[] BADGE_OFFSETS = {0, .32f, -.32f};
+
+  private RectF badgeBounds(MoveArrow move, Region occupied, Region intersection, Rect pixels) {
+    p.setTypeface(Typeface.DEFAULT_BOLD);
+    p.setTextSize(.235f * step);
+    float h = .166f * step, w = Math.max(h, p.measureText(move.label) / 2 + .065f * step);
+    float x = x(move.from), y = y(move.from), dx = x(move.to) - x, dy = y(move.to) - y;
+    float len = (float) Math.hypot(dx, dy);
+    RectF candidate = new RectF();
+    for (float offset : BADGE_OFFSETS) {
+      for (float fraction : BADGE_FRACTIONS) {
+        // On a one-square move leave room for the head to show its direction.
+        float t = len < 1.1f * step ? fraction - .09f : fraction;
+        float bx = x + t * dx - dy / len * offset * step;
+        float by = y + t * dy + dx / len * offset * step;
+        bx = Math.max(left - .50f * step + w, Math.min(left + 8.50f * step - w, bx));
+        by = Math.max(top - .50f * step + h, Math.min(top + 9.50f * step - h, by));
+        candidate.set(bx - w, by - h, bx + w, by + h);
+        candidate.roundOut(pixels);
+        if (occupied.quickReject(pixels) || !intersection.op(pixels, occupied, Region.Op.INTERSECT))
+          return candidate;
+      }
+    }
+    candidate.offsetTo(x + .5f * dx - w, y + .5f * dy - h);
+    return candidate;
+  }
+
+  private int arrowColor(String kind) {
+    int color =
+        Color.parseColor(
+            prefs.text(
+                "color" + kind,
+                kind.equals("First") ? "#367869" : kind.equals("Reply") ? "#78577e" : "#a14d32"));
+    int alpha = prefs.number("opacity" + kind, 72) * 255 / 100;
+    return (color & 0xffffff) | (alpha << 24);
+  }
+
+  private void arrow(Canvas c, MoveArrow move) {
+    int from = move.from, to = move.to;
     float x = x(from), y = y(from), dx = x(to) - x, dy = y(to) - y;
     float len = (float) Math.hypot(dx, dy);
     if (len < 1) return;
@@ -291,13 +359,7 @@ final class BoardView extends View {
         v = dy / len,
         tipX = x(to) - u * step * .22f,
         tipY = y(to) - v * step * .22f;
-    int color =
-        Color.parseColor(
-            prefs.text(
-                "color" + kind,
-                kind.equals("First") ? "#367869" : kind.equals("Reply") ? "#78577e" : "#a14d32"));
-    int alpha = prefs.number("opacity" + kind, 72) * 255 / 100;
-    p.setColor((color & 0xffffff) | (alpha << 24));
+    p.setColor(arrowColor(move.kind));
     p.setStrokeWidth(step * .075f);
     c.drawLine(
         x + u * step * .28f,
@@ -311,18 +373,6 @@ final class BoardView extends View {
     path.lineTo(tipX - (u * .28f - v * .13f) * step, tipY - (v * .28f + u * .13f) * step);
     path.close();
     c.drawPath(path, p);
-    if (prefs.flag("arrowNumbers", true)) {
-      float bx = x + dx * .52f, by = y + dy * .52f;
-      c.drawCircle(bx, by, step * .145f, p);
-      text(
-          c,
-          "" + number,
-          bx,
-          by,
-          .20f,
-          Color.parseColor(prefs.text("ink" + kind, "#FFFFFF")),
-          Typeface.DEFAULT_BOLD);
-    }
   }
 
   @Override

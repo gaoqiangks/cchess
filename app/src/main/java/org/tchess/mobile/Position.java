@@ -5,6 +5,7 @@ import com.sojourners.chess.util.XiangqiUtils;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.StringTokenizer;
 
 /** Ranks are stored from the black side. ICCS rank 0 is on the red side. */
 public final class Position {
@@ -130,6 +131,19 @@ public final class Position {
     StringBuilder out = new StringBuilder();
     XiangqiUtils.translate(cells, out, move, false);
     return out.toString();
+  }
+
+  List<String> variationMoves(String raw, int limit, boolean chineseNotation) {
+    List<String> moves = new ArrayList<>();
+    Position position = this;
+    StringTokenizer tokens = new StringTokenizer(raw);
+    while (moves.size() < limit && tokens.hasMoreTokens()) {
+      String move = tokens.nextToken();
+      if (!position.legal(move)) break;
+      moves.add(chineseNotation ? position.notation(move) : move);
+      position = position.after(move);
+    }
+    return moves;
   }
 
   public List<Integer> targets(int from) {

@@ -48,6 +48,38 @@ public class PortTests extends InstrumentationTestCase {
     assertFalse(Position.parse(p.after("b0c2").fen()).red);
   }
 
+  public void testHintPliesFollowEachLegalVariation() {
+    Position start = Position.parse(Position.START);
+    String cycle = "b0c2 b9c7 c2b0 c7b9";
+    Engine.Info main =
+        Engine.Info.parse("info multipv 1 pv " + String.join(" ", Collections.nCopies(6, cycle)));
+    List<MoveArrow> arrows = MoveArrow.recommendations(start, Collections.singleton(main), 20);
+    assertEquals(20, arrows.size());
+    String[] moves = cycle.split(" ");
+    for (int i = 0; i < arrows.size(); i++) {
+      assertEquals(moves[i % 4], arrows.get(i).move);
+      assertEquals(String.valueOf(i + 1), arrows.get(i).label);
+      assertEquals(i % 2 == 0 ? "First" : "Reply", arrows.get(i).kind);
+    }
+    Engine.Info other = Engine.Info.parse("info multipv 3 pv h2e2 h7e7 b0c2 a6a5");
+    arrows = MoveArrow.recommendations(start, Arrays.asList(main, other), 3);
+    assertEquals(6, arrows.size());
+    assertEquals("1·3", arrows.get(2).label);
+    assertEquals("3·1", arrows.get(3).label);
+    assertEquals("3·3", arrows.get(5).label);
+    // Red cannot play a second time after the first move. Discard the rest of this line.
+    other.pv = "b0c2 h0g2 c2b0";
+    assertEquals(1, MoveArrow.recommendations(start, Collections.singleton(other), 3).size());
+    other.pv = "b9c7 broken c7b9";
+    arrows = MoveArrow.recommendations(start.after("b0c2"), Collections.singleton(other), 3);
+    assertEquals(1, arrows.size());
+    assertEquals("First", arrows.get(0).kind);
+    assertEquals("3·1", arrows.get(0).label);
+    assertTrue(MoveArrow.recommendations(start, Collections.singleton(other), 3).isEmpty());
+    assertEquals(start.fen(), Position.parse(Position.START).fen());
+    assertEquals("2", MoveArrow.branch("h2e2", 2).label);
+  }
+
   public void testLegalEditorPositionsAndTerminalGames() {
     String[] invalid = {
       "9/9/9/9/9/9/9/9/9/9 w",

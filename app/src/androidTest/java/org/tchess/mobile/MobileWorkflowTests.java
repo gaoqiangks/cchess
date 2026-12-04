@@ -4,6 +4,7 @@ import android.content.*;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.AdaptiveIconDrawable;
 import android.net.Uri;
 import android.os.*;
@@ -386,12 +387,128 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
             a.analysis
                 && a.game.pos().red == red
                 && !a.board.hints.isEmpty()
-                && a.game.pos().legal(a.board.hints.get(0))
+                && a.game.pos().legal(a.board.hints.get(0).move)
                 && variationMove(red, 1) != null
                 && a.game
                     .pos()
-                    .notation(a.board.hints.get(0))
+                    .notation(a.board.hints.get(0).move)
                     .contentEquals(variationMove(red, 1).getText()));
+  }
+
+  public void testArrowDepthSettingDuringAnalysis() throws Exception {
+    initial();
+    SharedPreferences.Editor restore = a.prefs.data.edit();
+    for (String key : new String[] {"hintPlies", "engine:builtin:multi"}) {
+      if (a.prefs.data.contains(key)) restore.putInt(key, a.prefs.number(key, 1));
+      else restore.remove(key);
+    }
+    if (a.prefs.data.contains("hints")) restore.putBoolean("hints", a.prefs.flag("hints", true));
+    else restore.remove("hints");
+    try {
+      a.prefs
+          .data
+          .edit()
+          .remove("hintPlies")
+          .putInt("engine:builtin:multi", 1)
+          .putBoolean("hints", true)
+          .apply();
+      assertEquals(3, a.prefs.hintPlies());
+      click("标准");
+      click("开始或停止持续分析");
+      waitFor(() -> a.board.hints.size() == 3 && variationMove(true, 5) != null);
+      click("菜单");
+      assertTrue(dialogText("外观与布局").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      assertTrue(dialogText("箭头配色与棋子阴影").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      AccessibilityNodeInfo field = dialogText("每条线路提示几招");
+      Bundle input = new Bundle();
+      input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "0");
+      assertTrue(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input));
+      assertTrue(dialogText("保存").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      field = dialogText("每条线路提示几招");
+      assertEquals(3, a.prefs.hintPlies());
+      input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "5");
+      assertTrue(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input));
+      assertTrue(dialogText("保存").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      waitFor(
+          () -> {
+            if (!a.analysis || a.board.hints.size() != 5) return false;
+            Position pos = a.game.pos();
+            for (int i = 0; i < 5; i++) {
+              MoveArrow hint = a.board.hints.get(i);
+              TextView cell = variationMove(pos.red, i + 1);
+              if (cell == null
+                  || !pos.legal(hint.move)
+                  || !pos.notation(hint.move).contentEquals(cell.getText())) return false;
+              assertEquals(String.valueOf(i + 1), hint.label);
+              pos = pos.after(hint.move);
+            }
+            return true;
+          });
+      click("开始或停止持续分析");
+      ui(
+          () -> {
+            a.finish();
+            return true;
+          });
+      a = launch(new Intent(Intent.ACTION_MAIN));
+      assertEquals(5, a.prefs.hintPlies());
+    } finally {
+      assertTrue(restore.commit());
+    }
+  }
+
+  private Rect numberInk(Bitmap board) {
+    int width = board.getWidth(), height = board.getHeight();
+    int[] pixels = new int[width * height];
+    board.getPixels(pixels, 0, width, 0, 0, width, height);
+    board.recycle();
+    Rect bounds = new Rect();
+    for (int i = 0; i < pixels.length; i++)
+      if (pixels[i] == Color.MAGENTA) {
+        int x = i % width, y = i / width;
+        bounds.union(x, y, x + 1, y + 1);
+      }
+    return bounds;
+  }
+
+  public void testArrowNumbersVisibleOnReversedPathAndFlippedBoard() throws Exception {
+    initial();
+    ui(
+        () -> {
+          String ink = a.prefs.data.getString("inkFirst", null);
+          boolean numbers = a.prefs.flag("arrowNumbers", true);
+          try {
+            a.prefs.set("inkFirst", "#FF00FF");
+            a.prefs.set("arrowNumbers", true);
+            Engine.Info line = Engine.Info.parse("info pv b0c2 b9c7 c2b0");
+            BoardView board = new BoardView(a, a.prefs, null);
+            for (boolean flipped : new boolean[] {false, true}) {
+              board.flipped = flipped;
+              board.hints =
+                  MoveArrow.recommendations(
+                      board.position, java.util.Collections.singleton(line), 1);
+              Rect first = numberInk(board.image());
+              assertFalse("第 1 招应有可见数字", first.isEmpty());
+              first.inset(-12, -12);
+              board.hints =
+                  MoveArrow.recommendations(
+                      board.position, java.util.Collections.singleton(line), 3);
+              Rect both = numberInk(board.image());
+              assertFalse("沿原路返回的第 3 招应另有可见数字", first.contains(both));
+            }
+            a.prefs.set("arrowNumbers", false);
+            assertTrue(numberInk(board.image()).isEmpty());
+          } finally {
+            assertTrue(
+                a.prefs
+                    .data
+                    .edit()
+                    .putString("inkFirst", ink)
+                    .putBoolean("arrowNumbers", numbers)
+                    .commit());
+          }
+          return true;
+        });
   }
 
   public void testContinuousAnalysisAcrossHistoryAndBranches() throws Exception {
