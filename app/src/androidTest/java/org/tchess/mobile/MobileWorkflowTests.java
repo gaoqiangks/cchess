@@ -287,6 +287,68 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     png.delete();
   }
 
+  public void testImportedImagesKeepTheirViewingSide() throws Exception {
+    initial();
+    boolean originalFlip = a.prefs.flag("flip", false);
+    File sample = File.createTempFile("board-orientation-", ".png", a.getCacheDir());
+    try {
+      for (boolean blackAtBottom : new boolean[] {false, true}) {
+        ui(
+            () -> {
+              a.pickMode(MainActivity.Mode.BOTH_HUMAN);
+              a.game = new Game(Position.START.replace(" w ", " b "));
+              a.prefs.set("flip", !blackAtBottom);
+              a.makeLayout();
+              BoardView source = new BoardView(a, a.prefs, null);
+              source.flipped = blackAtBottom;
+              Bitmap image = source.image();
+              try (OutputStream out = new FileOutputStream(sample)) {
+                assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, out));
+              } finally {
+                image.recycle();
+              }
+              return true;
+            });
+        for (boolean accept : new boolean[] {false, true}) {
+          ui(
+              () -> {
+                a.files.image(Uri.fromFile(sample));
+                return true;
+              });
+          waitFor(() -> a.editing);
+          assertEquals(blackAtBottom, (boolean) ui(() -> a.board.flipped));
+          assertEquals(Position.START.replace(" w ", " b "), ui(() -> a.board.position.fen()));
+          if (blackAtBottom && accept) {
+            android.app.Instrumentation.ActivityMonitor monitor =
+                getInstrumentation().addMonitor(MainActivity.class.getName(), null, false);
+            try {
+              ui(
+                  () -> {
+                    a.recreate();
+                    return true;
+                  });
+              MainActivity restored =
+                  (MainActivity) getInstrumentation().waitForMonitorWithTimeout(monitor, 6000);
+              assertNotNull(restored);
+              a = restored;
+              waitFor(() -> a.editing && a.board.flipped);
+            } finally {
+              getInstrumentation().removeMonitor(monitor);
+            }
+          }
+          click(accept ? "完成" : "取消");
+          waitFor(() -> !a.editing);
+          assertEquals(
+              accept ? blackAtBottom : !blackAtBottom, (boolean) ui(() -> a.board.flipped));
+          assertEquals(accept ? blackAtBottom : !blackAtBottom, a.prefs.flag("flip", false));
+        }
+      }
+    } finally {
+      a.prefs.data.edit().putBoolean("flip", originalFlip).commit();
+      sample.delete();
+    }
+  }
+
   private int backgroundAtCentre(View button) {
     Bitmap bitmap =
         Bitmap.createBitmap(button.getWidth(), button.getHeight(), Bitmap.Config.ARGB_8888);

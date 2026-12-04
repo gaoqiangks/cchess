@@ -4,6 +4,8 @@ import android.content.Context;
 import android.database.sqlite.SQLiteDatabase;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.test.InstrumentationTestCase;
 import com.sojourners.chess.model.BookData;
 import com.sojourners.chess.openbook.OpenBook;
@@ -309,6 +311,49 @@ public class PortTests extends InstrumentationTestCase {
         screen.recycle();
         original.recycle();
       }
+    }
+  }
+
+  public void testCaptionedCoinOnMixedColourBoard() {
+    Bitmap bitmap = Bitmap.createBitmap(560, 640, Bitmap.Config.ARGB_8888);
+    try {
+      Canvas canvas = new Canvas(bitmap);
+      canvas.drawColor(0xff185e98);
+      Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+      int step = 56, left = 55, top = 50;
+      Detector.Box grid =
+          new Detector.Box('0', left + 4 * step, top + 4.5f * step, 8 * step, 9 * step, 1);
+      Detector.Box[] candidates = new Detector.Box[90];
+      char[][] cells = Position.empty();
+      int[] squares = {3, 4, 20, 22, 35, 0, 54, 60, 62, 80};
+      char[] pieces = {'k', 'a', 'r', 'c', 'p', 'R', 'P', 'P', 'P', 'c'};
+      for (int j = 0; j < squares.length; j++) {
+        int i = squares[j], x = left + i % 9 * step, y = top + i / 9 * step;
+        cells[i / 9][i % 9] = pieces[j];
+        candidates[i] = new Detector.Box(pieces[j], x, y, 46, 46, .94f);
+        pen.setColor(Character.isUpperCase(pieces[j]) || i == 80 ? 0xfff5f3f1 : 0xff242033);
+        canvas.drawCircle(x, y, 22, pen);
+      }
+      // A light toolbar on the right. The comment icon overlaps a real, light-faced red pawn.
+      int x = left + 8 * step;
+      pen.setColor(0xfffafafa);
+      pen.setTextSize(17);
+      for (int rank : new int[] {4, 6, 8}) {
+        int y = top + rank * step;
+        canvas.drawCircle(x, y, 22, pen);
+        canvas.drawText("1", x - 4, y + 50, pen);
+      }
+      pen.setColor(0xff17354e);
+      pen.setTextSize(19);
+      canvas.drawText("币", x - 9, top + 8 * step + 6, pen);
+      BitSet review = new BitSet(90);
+      assertEquals(1, Detector.discardBadges(bitmap, grid, candidates, cells, review));
+      assertEquals(' ', cells[8][8]);
+      assertTrue(review.get(80));
+      for (int j = 0; j < squares.length - 1; j++)
+        assertEquals(pieces[j], cells[squares[j] / 9][squares[j] % 9]);
+    } finally {
+      bitmap.recycle();
     }
   }
 

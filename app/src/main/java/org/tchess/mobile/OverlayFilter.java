@@ -155,11 +155,41 @@ final class OverlayFilter {
     return all;
   }
 
+  // Video controls often have a small, isolated white count immediately under the icon.
+  static boolean hasCountBelow(Bitmap bitmap, Detector.Box icon, Detector.Box grid) {
+    float sx = grid.w / 8, sy = grid.h / 9;
+    int left = Math.round(icon.cx - .34f * sx), right = Math.round(icon.cx + .34f * sx);
+    int top = Math.round(icon.cy + .53f * sy), bottom = Math.round(icon.cy + 1.08f * sy);
+    if (left < 0 || right >= bitmap.getWidth() || top < 0 || bottom >= bitmap.getHeight())
+      return false;
+    int minX = right, maxX = left, minY = bottom, maxY = top, count = 0;
+    for (int y = top; y <= bottom; y++)
+      for (int x = left; x <= right; x++)
+        if (white(bitmap.getPixel(x, y))) {
+          minX = Math.min(minX, x);
+          maxX = Math.max(maxX, x);
+          minY = Math.min(minY, y);
+          maxY = Math.max(maxY, y);
+          count++;
+        }
+    return count >= Math.max(4, .003f * sx * sy)
+        && minX > left
+        && maxX < right
+        && minY > top
+        && maxY < bottom
+        && maxX - minX + 1 >= .035f * sx
+        && maxY - minY + 1 >= .10f * sy
+        && maxY - minY + 1 <= .36f * sy;
+  }
+
   private static boolean white(int[] rgb, int w, int h, float x, float y) {
     int px = Math.round(x), py = Math.round(y);
     if (px < 0 || px >= w || py < 0 || py >= h) return false;
-    int colour = rgb[py * w + px],
-        r = colour >> 16 & 255,
+    return white(rgb[py * w + px]);
+  }
+
+  private static boolean white(int colour) {
+    int r = colour >> 16 & 255,
         g = colour >> 8 & 255,
         b = colour & 255,
         lo = Math.min(r, Math.min(g, b));

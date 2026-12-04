@@ -717,7 +717,8 @@ final class DocumentActions {
             if (grant != null) grant.release();
           }
         },
-        result -> a.enterEditor(result.board, a.game.pos().red, result.review));
+        result ->
+            a.enterEditor(result.board, a.game.pos().red, result.review, result.imageFlipped));
   }
 
   Bitmap bitmap(Uri uri) throws IOException {

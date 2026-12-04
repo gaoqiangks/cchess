@@ -119,10 +119,12 @@ final class Detector implements AutoCloseable {
   static final class Recognition {
     final char[][] board;
     final BitSet review;
+    final boolean imageFlipped;
 
-    Recognition(char[][] board, BitSet review) {
+    Recognition(char[][] board, BitSet review, boolean imageFlipped) {
       this.board = board;
       this.review = review;
+      this.imageFlipped = imageFlipped;
     }
   }
 
@@ -192,9 +194,9 @@ final class Detector implements AutoCloseable {
         BitSet rotated = new BitSet(90);
         for (int i = review.nextSetBit(0); i >= 0; i = review.nextSetBit(i + 1))
           rotated.set(89 - i);
-        return new Recognition(Position.rotate(position), rotated);
+        return new Recognition(Position.rotate(position), rotated, true);
       }
-      return new Recognition(position, review);
+      return new Recognition(position, review, false);
     } finally {
       if (clean != null) clean.recycle();
       crop.recycle();
@@ -273,8 +275,7 @@ final class Detector implements AutoCloseable {
   }
 
   // A social badge can sit exactly on a grid point. Compare its face to both sets of real pieces.
-  private static int discardBadges(
-      Bitmap board, Box grid, Box[] at, char[][] cells, BitSet review) {
+  static int discardBadges(Bitmap board, Box grid, Box[] at, char[][] cells, BitSet review) {
     int[] colours = new int[90];
     int[] r = new int[32], g = new int[32], b = new int[32];
     for (int i = 0; i < 90; i++)
@@ -303,17 +304,20 @@ final class Detector implements AutoCloseable {
         colours[i] = (r[16] << 16) | (g[16] << 8) | b[16];
       }
     int black = faceColour(at, colours, false), red = faceColour(at, colours, true), removed = 0;
-    if (black < 0 || red < 0) return 0;
-    BitSet controls = new BitSet(90);
-    if (lum(red) < 170 && lum(black) < 170) controls = OverlayFilter.socialButtons(board, grid);
-    review.or(controls);
+    if (black < 0 && red < 0) return 0;
+    boolean darkFaces = red >= 0 && black >= 0 && lum(red) < 170 && lum(black) < 170;
+    BitSet controls = OverlayFilter.socialButtons(board, grid);
+    if (darkFaces) review.or(controls);
     for (int i = 0; i < 90; i++)
       if (at[i] != null) {
-        int own = Character.isUpperCase(at[i].piece) ? red : black,
-            other = own == red ? black : red;
-        // Both armies may have different highlight variants. Keep them when either palette fits.
-        if (controls.get(i)
-            || (colourDistance(colours[i], own) > 134 && colourDistance(colours[i], other) > 107)) {
+        boolean isRed = Character.isUpperCase(at[i].piece);
+        int own = isRed ? red : black, other = isRed ? black : red;
+        boolean captioned =
+            !darkFaces && controls.get(i) && OverlayFilter.hasCountBelow(board, at[i], grid);
+        if (captioned) review.set(i);
+        boolean wrongFace = own >= 0 && colourDistance(colours[i], own) > 134;
+        if (controls.get(i) && darkFaces
+            || wrongFace && (captioned || other >= 0 && colourDistance(colours[i], other) > 107)) {
           review.set(i);
           cells[i / 9][i % 9] = ' ';
           removed++;

@@ -93,6 +93,7 @@ public final class MainActivity extends Activity {
   private long lastPaint;
   private char[][] draft;
   private boolean draftRed;
+  private Boolean imageViewFlipped;
   private BitSet reviewSquares = new BitSet(90);
   private char palettePiece;
   private int editSelected = -1;
@@ -128,6 +129,8 @@ public final class MainActivity extends Activity {
       Position p = Position.parse(state.getString("draft"));
       draft = p.cells;
       draftRed = p.red;
+      if (state.containsKey("imageViewFlipped"))
+        imageViewFlipped = state.getBoolean("imageViewFlipped");
       long[] review = state.getLongArray("reviewSquares");
       if (review != null) reviewSquares = BitSet.valueOf(review);
       editing = true;
@@ -257,7 +260,8 @@ public final class MainActivity extends Activity {
                 else menus.position();
               }
             });
-    board.flipped = prefs.flag("flip", false);
+    board.flipped =
+        editing && imageViewFlipped != null ? imageViewFlipped : prefs.flag("flip", false);
     board.freePlacement = editing;
     board.setOnDragListener(
         (view, event) -> {
@@ -1297,12 +1301,13 @@ public final class MainActivity extends Activity {
   }
 
   void enterEditor(char[][] b, boolean red) {
-    enterEditor(b, red, new BitSet(90));
+    enterEditor(b, red, new BitSet(90), null);
   }
 
-  void enterEditor(char[][] b, boolean red, BitSet review) {
+  void enterEditor(char[][] b, boolean red, BitSet review, Boolean imageFlipped) {
     pausePlay();
     reviewSquares = review;
+    imageViewFlipped = imageFlipped;
     editHistory.clear();
     editing = true;
     draft = Position.copy(b);
@@ -1327,6 +1332,7 @@ public final class MainActivity extends Activity {
       return;
     }
     Game next = new Game(position.fen());
+    if (imageViewFlipped != null) prefs.set("flip", imageViewFlipped.booleanValue());
     if (parentGame != null) {
       game = next;
       editing = false;
@@ -1534,7 +1540,8 @@ public final class MainActivity extends Activity {
   void flip() {
     if (editing) resetEditGesture();
     board.flipped = !board.flipped;
-    prefs.set("flip", board.flipped);
+    if (editing && imageViewFlipped != null) imageViewFlipped = board.flipped;
+    else prefs.set("flip", board.flipped);
     board.invalidate();
   }
 
@@ -1654,6 +1661,7 @@ public final class MainActivity extends Activity {
     files.state(b);
     if (editing) {
       b.putString("draft", new Position(draft, draftRed).fen());
+      if (imageViewFlipped != null) b.putBoolean("imageViewFlipped", imageViewFlipped);
       b.putLongArray("reviewSquares", reviewSquares.toLongArray());
     }
     if (pendingActivation != null) {
