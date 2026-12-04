@@ -160,6 +160,11 @@ public final class Position {
     return false;
   }
 
+  static boolean elephantPoint(int col, int rowFromHome) {
+    return rowFromHome == 2 && (col == 0 || col == 4 || col == 8)
+        || (rowFromHome == 0 || rowFromHome == 4) && (col == 2 || col == 6);
+  }
+
   public String engineProblem() {
     int[] count = new int[PIECES.length()];
     int[] homePawns = new int[2];
@@ -185,8 +190,7 @@ public final class Position {
           if (r > 2 || col < 3 || col > 5 || (r + col) % 2 != 1) return name + "只能放在己方九宫斜线的五个交点上";
           break;
         case 'b':
-          if (!(r == 2 && (col == 0 || col == 4 || col == 8)
-              || (r == 0 || r == 4) && (col == 2 || col == 6))) return name + "不在己方的合法象位上";
+          if (!elephantPoint(col, r)) return name + "不在己方的合法象位上";
           break;
         case 'p':
           if (r < 3) return name + "不能退到初始兵卒线后方";

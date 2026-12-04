@@ -19,6 +19,61 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class PortTests extends InstrumentationTestCase {
+  public void testGridAlignmentUsesDistinctIntersections() {
+    Detector.Box border = new Detector.Box('0', 240, 260, 365, 405, .98f);
+    List<Detector.Box> pieces = new ArrayList<>();
+    for (int y : new int[] {0, 2, 6, 9})
+      for (int x : new int[] {0, 3, 5, 8}) {
+        Detector.Box p = new Detector.Box('P', 40 + 50 * x, 35 + 50 * y, 42, 43, .9f);
+        pieces.add(p);
+        pieces.add(p);
+      }
+    Detector.Box grid = Detector.alignGrid(border, pieces);
+    assertEquals(40f, grid.cx - grid.w / 2, 3f);
+    assertEquals(440f, grid.cx + grid.w / 2, 3f);
+    assertEquals(35f, grid.cy - grid.h / 2, 3f);
+    assertEquals(485f, grid.cy + grid.h / 2, 3f);
+    assertSame(border, Detector.alignGrid(border, Collections.nCopies(20, pieces.get(0))));
+  }
+
+  public void testGlyphMatchPreservesSideAndRequiresDistinctShape() {
+    Bitmap image = Bitmap.createBitmap(450, 500, Bitmap.Config.ARGB_8888);
+    try {
+      Canvas canvas = new Canvas(image);
+      canvas.drawColor(0xfff0cc90);
+      Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+      Detector.Box grid = new Detector.Box('0', 225, 250, 400, 450, 1);
+      Detector.Box[] boxes = new Detector.Box[90];
+      int[] squares = {7, 57, 60};
+      for (int i = 0; i < squares.length; i++) {
+        int square = squares[i], x = 25 + 50 * (square % 9), y = 25 + 50 * (square / 9);
+        boxes[square] = new Detector.Box(i == 0 ? 'n' : 'P', x, y, 42, 42, .95f);
+        pen.setColor(i == 0 ? 0xff171717 : 0xffb32920);
+        canvas.drawCircle(x, y, 21, pen);
+        pen.setColor(0xffffffff);
+        pen.setStrokeWidth(3);
+        canvas.drawLine(x - 9, y - 8, x + 8, y - 8, pen);
+        canvas.drawLine(x - 6, y - 9, x - 6, y + 8, pen);
+        if (i != 2) canvas.drawLine(x - 7, y + 9, x + 9, y - 2, pen);
+        else canvas.drawLine(x + 7, y - 9, x + 7, y + 9, pen);
+      }
+      boolean[] trusted = new boolean[90];
+      trusted[7] = true;
+      trusted[60] = true;
+      Detector.Box[] found = boxes.clone();
+      BoardGlyphs.refine(image, grid, 0, 0, 1, 1, boxes, found, trusted, new BitSet());
+      assertEquals('N', found[57].piece);
+      assertEquals('P', found[60].piece);
+      assertNull(found[59]);
+      boxes[60] = new Detector.Box('C', boxes[7].cx, boxes[7].cy, 42, 42, .95f);
+      found = boxes.clone();
+      BoardGlyphs.refine(image, grid, 0, 0, 1, 1, boxes, found, trusted, new BitSet());
+      assertEquals('P', found[57].piece);
+    } finally {
+      image.recycle();
+    }
+  }
+
   Context target() {
     return getInstrumentation().getTargetContext();
   }
