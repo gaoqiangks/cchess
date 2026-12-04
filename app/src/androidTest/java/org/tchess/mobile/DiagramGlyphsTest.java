@@ -1,0 +1,74 @@
+package org.tchess.mobile;
+
+import android.graphics.*;
+import android.test.InstrumentationTestCase;
+import java.util.Arrays;
+
+/**
+ * Render an unfamiliar position and both counter conventions without bundling source photographs.
+ */
+public class DiagramGlyphsTest extends InstrumentationTestCase {
+  private static final String SYMBOLS = "rnbakcpRNBAKCP";
+  private static final String LETTERS = "车马象士将炮卒车马相仕帅炮兵";
+
+  private Bitmap draw(char[][] board, boolean redDiscs) {
+    Bitmap image = Bitmap.createBitmap(510, 590, Bitmap.Config.ARGB_8888);
+    Canvas canvas = new Canvas(image);
+    canvas.drawColor(Color.WHITE);
+    Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
+    ink.setStrokeWidth(2);
+    for (int y = 0; y < 10; y++) canvas.drawLine(43, 55 + y * 52, 459, 55 + y * 52, ink);
+    for (int x = 0; x < 9; x++) {
+      int file = 43 + x * 52;
+      canvas.drawLine(file, 55, file, 263, ink);
+      canvas.drawLine(file, 315, file, 523, ink);
+      if (x == 0 || x == 8) canvas.drawLine(file, 263, file, 315, ink);
+    }
+    for (int first : new int[] {0, 7}) {
+      canvas.drawLine(199, 55 + first * 52, 303, 55 + (first + 2) * 52, ink);
+      canvas.drawLine(303, 55 + first * 52, 199, 55 + (first + 2) * 52, ink);
+    }
+    ink.setTextSize(33);
+    ink.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+    Rect bounds = new Rect();
+    for (int j = 0; j < 90; j++) {
+      char piece = board[j / 9][j % 9];
+      if (piece == ' ') continue;
+      boolean red = Character.isUpperCase(piece);
+      int x = 43 + (j % 9) * 52, y = 55 + (j / 9) * 52;
+      boolean light = red && !redDiscs;
+      ink.setColor(Color.BLACK);
+      canvas.drawCircle(x, y, 23, ink);
+      ink.setColor(light ? Color.WHITE : red ? Color.rgb(212, 15, 20) : Color.BLACK);
+      canvas.drawCircle(x, y, 22, ink);
+      String glyph = String.valueOf(LETTERS.charAt(SYMBOLS.indexOf(piece)));
+      ink.getTextBounds(glyph, 0, 1, bounds);
+      ink.setColor(light ? Color.BLACK : Color.WHITE);
+      canvas.drawText(glyph, x - bounds.exactCenterX(), y - bounds.exactCenterY(), ink);
+    }
+    return image;
+  }
+
+  private void check(String fen, boolean flipped, boolean redDiscs) throws Exception {
+    Position goal = Position.parse(fen);
+    assertNull(goal.engineProblem());
+    Bitmap image = draw(flipped ? Position.rotate(goal.cells) : goal.cells, redDiscs);
+    try (Detector detector = new Detector(getInstrumentation().getTargetContext(), 2)) {
+      Detector.Recognition result = detector.read(image);
+      assertTrue(result.playable());
+      assertEquals(flipped, result.imageFlipped);
+      for (int row = 0; row < 10; row++)
+        assertTrue("rank " + row, Arrays.equals(goal.cells[row], result.board[row]));
+    } finally {
+      image.recycle();
+    }
+  }
+
+  public void testOutlinedArmyAtInitialPosition() throws Exception {
+    check(Position.START, false, false);
+  }
+
+  public void testRedDiscsAtTopRetainPawnAndHorse() throws Exception {
+    check("4k4/9/9/2p6/9/3N5/6P2/2R6/4p4/5K3 w - - 0 1", true, true);
+  }
+}

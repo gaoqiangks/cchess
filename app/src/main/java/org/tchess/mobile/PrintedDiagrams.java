@@ -17,6 +17,7 @@ final class PrintedDiagrams implements AutoCloseable {
   private final OrtEnvironment env;
   private final int threads;
   private final EngravedGlyphs engraved;
+  private final DiagramGlyphs diagramGlyphs;
   private OrtSession session;
 
   PrintedDiagrams(Context context, OrtEnvironment env, int threads) {
@@ -24,6 +25,7 @@ final class PrintedDiagrams implements AutoCloseable {
     this.env = env;
     this.threads = threads;
     this.engraved = new EngravedGlyphs(context, env, threads);
+    this.diagramGlyphs = new DiagramGlyphs(context, env, threads);
   }
 
   private OrtSession session() throws Exception {
@@ -85,6 +87,9 @@ final class PrintedDiagrams implements AutoCloseable {
         raw[j] = .32f * (raw[j] + reversed[j]) + .18f * (enhanced[j] + back[j]);
     }
     Detector.Recognition base = decode(raw);
+    Detector.Recognition diagram = diagramGlyphs.read(tiles(src, grid.regularDiagram()), base);
+    if (diagram == null) diagram = diagramGlyphs.read(input, base);
+    if (diagram != null) return diagram;
     if (base != null && woodcut && EngravedGlyphs.monochrome(input)) {
       return engraved.refine(src, grid, base);
     }
@@ -314,7 +319,11 @@ final class PrintedDiagrams implements AutoCloseable {
     try {
       if (session != null) session.close();
     } finally {
-      engraved.close();
+      try {
+        engraved.close();
+      } finally {
+        diagramGlyphs.close();
+      }
     }
   }
 }

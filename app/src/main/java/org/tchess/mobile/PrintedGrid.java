@@ -67,6 +67,34 @@ final class PrintedGrid {
     lineContrast = Math.min(median(v), median(u));
   }
 
+  // On flat electronic boards a heavy outer frame can pull an edge file or rank
+  // away from its intersections. Estimate regular lines from the interior of each half.
+  PrintedGrid regularDiagram() {
+    PrintedGrid result = new PrintedGrid(dx, dy, lineContrast);
+    float[] samples = new float[7];
+    for (int row = 0; row < 10; row++) {
+      for (int col = 1; col <= 7; col++) samples[col - 1] = x[row * 9 + col] - dx * col;
+      float start = median(samples);
+      for (int col = 0; col < 9; col++) result.x[row * 9 + col] = start + col * dx;
+    }
+    samples = new float[4];
+    for (int col = 0; col < 9; col++)
+      for (int half = 0; half < 2; half++) {
+        int first = half == 0 ? 1 : 5;
+        for (int j = 0; j < 4; j++) samples[j] = y[(first + j) * 9 + col] - (first + j) * dy;
+        float start = median(samples);
+        for (int row = half * 5; row < half * 5 + 5; row++)
+          result.y[row * 9 + col] = start + row * dy;
+      }
+    return result;
+  }
+
+  private PrintedGrid(float dx, float dy, float contrast) {
+    this.dx = dx;
+    this.dy = dy;
+    this.lineContrast = contrast;
+  }
+
   private static float median(float[] a) {
     Arrays.sort(a);
     return (a[(a.length - 1) / 2] + a[a.length / 2]) * .5f;

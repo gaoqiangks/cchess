@@ -145,9 +145,9 @@ const checks = {sample:'未逐格核对', visible:'只核对可辨交点', exact
 const judgement = {all:'全部', unmarked:'未标记', correct:'正确', incorrect:'错误', priorErrors:'上版标错'};
 const version = document.documentElement.dataset.recognitionVersion;
 const selectionPrefix = 'tchess.xiangqi-positions.review.v1/';
-const verdictPrefix = 'tchess.xiangqi-positions.verdict.v1/' + version + '/';
-const priorPrefix = document.documentElement.dataset.previousVersion
-  ? 'tchess.xiangqi-positions.verdict.v1/' + document.documentElement.dataset.previousVersion + '/' : '';
+const verdictRoot = 'tchess.xiangqi-positions.verdict.v1/';
+const verdictPrefix = verdictRoot + version + '/';
+const previousVersion = document.documentElement.dataset.previousVersion || '';
 const excluded = new Set(data.filter(r => r.state === 'excluded').map(r => r.file));
 const verdicts = new Map();
 const priorVotes = new Map();
@@ -173,13 +173,34 @@ function storedVerdict(raw) {
   } catch { /* A malformed entry only affects its own image. */ }
   return null;
 }
+// An unchanged reading can retain a verdict across several report releases.
+function priorVerdicts() {
+  const latest = new Map();
+  if (!previousVersion) return latest;
+  for (let i=0; i<localStorage.length; i++) {
+    const key=localStorage.key(i);
+    if (!key || !key.startsWith(verdictRoot)) continue;
+    const path=key.slice(verdictRoot.length), split=path.indexOf('/');
+    if (split<1) continue;
+    const release=path.slice(0,split), file=path.slice(split+1);
+    if (!/^\d+\.\d+\.\d+$/.test(release) || release.localeCompare(previousVersion,'en',{numeric:true})>0) continue;
+    const last=latest.get(file);
+    if (last && release.localeCompare(last.release,'en',{numeric:true})<=0) continue;
+    const entry=storedVerdict(localStorage.getItem(key));
+    if (entry) latest.set(file,{release,entry});
+  }
+  return latest;
+}
 function loadReview() {
   try {
+    const history=priorVerdicts();
     for (const r of data) {
       const previous = localStorage.getItem(selectionPrefix + r.file);
       if (previous === '1' || (previous === null && r.state === 'excluded')) excluded.add(r.file);
       else excluded.delete(r.file);
-      const prior = priorPrefix ? storedVerdict(localStorage.getItem(priorPrefix+r.file)) : null;
+      const last = history.get(r.file);
+      const prior = last && (last.release===previousVersion || last.entry.result===(r.previousKey || resultKey(r)))
+        ? last.entry : null;
       if (prior && prior.vote!=='unmarked') priorVotes.set(r.file,prior.vote); else priorVotes.delete(r.file);
       const current = storedVerdict(localStorage.getItem(verdictPrefix+r.file));
       const signature = resultKey(r);
@@ -425,8 +446,7 @@ function mark(r,choice,article) {
   let saved=true;
   try {
     const key=verdictPrefix+r.file;
-    if (next==='unmarked' && !priorVotes.has(r.file)) localStorage.removeItem(key);
-    else localStorage.setItem(key,JSON.stringify({vote:next,result:resultKey(r)}));
+    localStorage.setItem(key,JSON.stringify({vote:next,result:resultKey(r)}));
   } catch { saved=false; }
   if (next==='unmarked') verdicts.delete(r.file); else verdicts.set(r.file,next);
   announce('#'+r.i+(next==='unmarked'?' 已撤回标记':' 已标为'+judgement[next]),saved);
@@ -469,6 +489,8 @@ function card(r,firstOnPage) {
   }
   foot.append(controls);
   if (priorVotes.has(r.file)) foot.append(el('span','上版你标为'+judgement[priorVotes.get(r.file)],'file-meta'));
+  if (r.draft && r.message) foot.append(el('span',r.message,'file-meta'));
+  if (r.altDraft && r.altProblem) foot.append(el('span','第二盘 · '+r.altProblem,'file-meta'));
   if (r.alt || r.altDraft) foot.append(el('span','两盘合并标记','file-meta'));
   const details=el('details',undefined,'detail');
   details.append(el('summary','识别详情'));
@@ -522,7 +544,7 @@ for (const suffix of ['','-bottom']) {
   };
 }
 window.addEventListener('storage',event=>{
-  if (event.key===null || event.key.startsWith(selectionPrefix) || event.key.startsWith(verdictPrefix) || (priorPrefix && event.key.startsWith(priorPrefix))) {
+  if (event.key===null || event.key.startsWith(selectionPrefix) || event.key.startsWith(verdictRoot)) {
     loadReview(); render();
   }
 });
