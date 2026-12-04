@@ -1,0 +1,8 @@
+Photographed Board and Disc Faces v1, trained for the cchess Android port.
+The two ONNX model files and their training programs are provided under the
+GNU General Public License version 3, as published in this project's LICENSE.
+
+Training programs, image source links, hashes, board corners and annotations:
+https://github.com/gaoqiangks/cchess/tree/v0.2.12/tools/photograph
+
+The source photographs belong to their respective creators.

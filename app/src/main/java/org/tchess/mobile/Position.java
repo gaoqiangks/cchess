@@ -165,6 +165,27 @@ public final class Position {
         || (rowFromHome == 0 || rowFromHome == 4) && (col == 2 || col == 6);
   }
 
+  static int materialLimit(char p) {
+    char t = Character.toLowerCase(p);
+    return t == 'k' ? 1 : t == 'p' ? 5 : 2;
+  }
+
+  static boolean canStand(char piece, int square) {
+    int x = square % 9, r = Character.isUpperCase(piece) ? 9 - square / 9 : square / 9;
+    switch (Character.toLowerCase(piece)) {
+      case 'k':
+        return x >= 3 && x <= 5 && r <= 2;
+      case 'a':
+        return x >= 3 && x <= 5 && r <= 2 && (r + x) % 2 == 1;
+      case 'b':
+        return elephantPoint(x, r);
+      case 'p':
+        return r >= 5 || r >= 3 && x % 2 == 0;
+      default:
+        return true;
+    }
+  }
+
   public String engineProblem() {
     int[] count = new int[PIECES.length()];
     int[] homePawns = new int[2];
@@ -177,20 +198,20 @@ public final class Position {
       boolean redPiece = Character.isUpperCase(p);
       int r = redPiece ? 9 - i / 9 : i / 9, col = i % 9;
       char type = Character.toLowerCase(p);
-      int limit = type == 'k' ? 1 : type == 'p' ? 5 : 2;
+      int limit = materialLimit(p);
       String name = (redPiece ? "红" : "黑") + XiangqiUtils.map.get(p);
       if (++count[index] > limit) return name + "最多只能有" + limit + "枚";
       switch (type) {
         case 'k':
-          if (r > 2 || col < 3 || col > 5) return name + "必须在己方九宫内";
+          if (!canStand(p, i)) return name + "必须在己方九宫内";
           if (redPiece) redGeneral = i;
           else blackGeneral = i;
           break;
         case 'a':
-          if (r > 2 || col < 3 || col > 5 || (r + col) % 2 != 1) return name + "只能放在己方九宫斜线的五个交点上";
+          if (!canStand(p, i)) return name + "只能放在己方九宫斜线的五个交点上";
           break;
         case 'b':
-          if (!elephantPoint(col, r)) return name + "不在己方的合法象位上";
+          if (!canStand(p, i)) return name + "不在己方的合法象位上";
           break;
         case 'p':
           if (r < 3) return name + "不能退到初始兵卒线后方";

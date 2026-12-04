@@ -2,13 +2,15 @@
 
 本项目移植自 **sojourners 的 TCHESS V2.0**，是供学习、对弈和复盘使用的非官方安卓版。支持从相册识别局面、手动摆子、引擎分析和棋谱管理。适用于 Android 8.0 及以上的 ARM64 手机和 x86_64 设备。[TCHESS 原项目](https://github.com/sojourners/public-Xiangqi) · [本次移植所用的上游版本](https://github.com/sojourners/public-Xiangqi/tree/3f2bfa8373d171509987aaa91f9b6f38efa998f5)
 
-**[下载安卓安装包 0.2.11](https://github.com/gaoqiangks/cchess/releases/download/v0.2.11/TCHESS-Android-0.2.11.apk)** · [版本说明与源码](https://github.com/gaoqiangks/cchess/releases/tag/v0.2.11)
+**[下载安卓安装包 0.2.12](https://github.com/gaoqiangks/cchess/releases/download/v0.2.12/TCHESS-Android-0.2.12.apk)** · [版本说明与源码](https://github.com/gaoqiangks/cchess/releases/tag/v0.2.12)
 
 安装后即可离线识图、摆子、同机双人对弈和管理棋谱。与电脑对弈或分析局面，需要先导入一次皮卡鱼官方棋力权重。[首次安装皮卡鱼棋力权重](#首次安装皮卡鱼棋力权重) · [来源与许可](#来源与许可)
 
 **识别实物棋盘和书封。** 从相册选图即可。遇到倾斜的实物棋盘，应用会沿棋盘线确认交点，逐枚转动棋子图像辨字。大块字幕盖住的位置会在编辑页用橙框提示核对。长截图里的书封小棋盘会从原图放大后再读一次。
 
-**古谱和教学图。** 应用能读木刻古谱的正反字、黑白印刷棋子以及用图标画出的马、炮等棋子。古谱的河界宽度可以不同，应用用九宫斜线区分棋盘与书页边框。一张图中读到两盘时，可选择左、右或上、下的棋盘。导入斜拍照片时会尝试透视校正，若只读出部分棋子，编辑页会提示核对。被手遮住的棋子仍需对照原图补摆。
+**古谱和教学图。** 应用能读木刻古谱的正反字、黑白印刷棋子以及用图标画出的马、炮等棋子。古谱的河界宽度可以不同，应用用九宫斜线区分棋盘和书页边框。一张图中读到两盘时，可分别打开。
+
+**用棋规辅助识别。** 识图会比较同一交点的多个候选，按双方子数、将帅九宫、士位、象位、未过河兵卒的路数和将军状态选出合法局面。只有一方可以行棋时会自动选中这一方。将帅被挡住或有疑点无法消除时，当前对局继续保留，可点「手动补子」打开草稿。
 
 <p>
   <img src="docs/screenshots/analysis.png" width="230" alt="棋盘箭头分别标出红黑双方的第 1、2、3 招，下方列出相应招法">
@@ -73,6 +75,8 @@ adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.
 adb shell am instrument -w -e class org.tchess.mobile.PortTests,org.tchess.mobile.MobileWorkflowTests,org.tchess.mobile.InsetDiagramTest,org.tchess.mobile.RotatedPiecesTest,org.tchess.mobile.PrintedDiagramsTest org.tchess.mobile.test/android.test.InstrumentationTestRunner
 ```
 
+0.2.12 在 Android 15 上复测了筛选后的 454 张图片。按相同棋规检查，上一版有 367 张主盘合法，新版有 416 张。33 张实拍照片中，合法主盘从 3 张增至 17 张。在有完整人工标注且新版通过棋规的 35 张图片中，30 张的 90 个交点与原图一致。
+
 0.2.11 在 Android 15 上测试了 462 张图片。0.2.10 能读出 338 张，新版能读出 435 张，包括 161 张古谱、260 张电子棋图和截图、14 张实拍照片。实拍中有 3 张只返回部分棋子，另有 27 张实拍未读出。8 张双盘图都返回了两个局面。另选 34 张未参与训练、90 个交点均可辨认的古谱和电子图逐格核对，28 张整盘一致，其中 7 张黑白印刷谱和 9 张图标教学图全部一致。实拍另核对 3 张，2 张整盘一致。这些逐格数字只覆盖抽查样本。
 
 0.2.10 在 Android 15 上读出了前一版未能识别的两张实物棋盘和一张书封棋图。逐格核对后，三张原图上可见的 7、5、9 枚棋子的颜色、棋种和位置均正确。另测 8 张 JPEG 重编码或缩放副本，其中 7 张完全符合标注。书封截图缩到长边 1250 像素时，仍有一枚黑车被误判、一枚黑车漏识。建议从相册选择原图。
@@ -103,6 +107,7 @@ adb shell am instrument -w -e class org.tchess.mobile.PortTests,org.tchess.mobil
 
 - 实物棋子辨字使用 PaddleOCR 的中文 PP-OCRv3 识别模型，ONNX 文件由 RapidOCR 分发，采用 Apache License 2.0。模型随 APK 提供，在手机本地运行。[模型文件与校验值](https://huggingface.co/SWHL/RapidOCR/blob/main/PP-OCRv3/ch_PP-OCRv3_rec_infer.onnx) · [许可与来源说明](app/src/main/assets/licenses/PaddleOCR-NOTICE.txt)
 - 古谱、印刷谱和图标棋子的模型 `printed-pieces-v1.onnx` 为本项目训练，随应用离线运行。训练程序、逐格训练标注、图像来源和模型声明可在本仓库查看。[训练程序与标注](tools/printed_pieces/) · [模型声明](app/src/main/assets/licenses/PrintedPieces-NOTICE.txt)
+- 实拍棋盘定位和棋子识别的两个模型由本项目训练，可在手机上离线使用。[训练程序、标注与照片来源](tools/photograph/) · [模型声明](app/src/main/assets/licenses/PhotoModels-NOTICE.txt)
 
 - 榉木棋盘棋面字形取自 [霞鹜文楷 TC](https://github.com/lxgw/LxgwWenkaiTC)，打包为只含棋面用字的字体子集。其 SIL Open Font License 1.1 版权声明在 `app/src/main/assets/licenses/Board-OFL.txt`。
 

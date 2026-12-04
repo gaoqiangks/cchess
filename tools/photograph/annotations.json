@@ -1,0 +1,827 @@
+[
+ {
+  "id": 280,
+  "sha256": "5c4ec62dbebe4050e758fe493ded3fd8d60e593b55710d9f7fe725a671326e9e",
+  "source": "https://saigoneer.com/hanoi-news/25001-strong-cold-front-to-hit-hanoi%2C-northern-provinces-this-week",
+  "image": "https://media.urbanistnetwork.com/saigoneer/article-images/2020/07/23/cold_UH1b.jpg",
+  "corners": [
+   [
+    0.6016666889190674,
+    0.5224999785423279
+   ],
+   [
+    0.6399999856948853,
+    0.7625001072883606
+   ],
+   [
+    0.3933333456516266,
+    0.7674999833106995
+   ],
+   [
+    0.4300000071525574,
+    0.5275000333786011
+   ]
+  ],
+  "faces": "...ak.b...............b...n..?..?p.p....P......P......?...c...r....?........?......?AK?..."
+ },
+ {
+  "id": 281,
+  "sha256": "1aa8d7408736016c117b6e961927180e6091d97d7572f91fcabb9d0afec00706",
+  "source": "https://www.colinbrydon.net/picture-posting/vn-chess.html",
+  "image": "https://www.colinbrydon.net/picture-posting/vn-chess-assets/chess-07s-3765-ok-pavement-group-closer-1824ea.jpg",
+  "corners": [
+   [
+    0.6433333158493042,
+    0.3933333456516266
+   ],
+   [
+    0.6649999618530273,
+    0.6977777481079102
+   ],
+   [
+    0.28333333134651184,
+    0.691111147403717
+   ],
+   [
+    0.2933333218097687,
+    0.3755555748939514
+   ]
+  ],
+  "faces": ".rbakab.r...........n.c..c.p.p.p...p.....np...C.......P.P.P.P.P..N.C.N............RBAKAB.R"
+ },
+ {
+  "id": 285,
+  "sha256": "b098b2362b1c59c0910b89007ad61255f04b43f00cf92420ec1134a14708022c",
+  "source": "https://www.douyin.com/user/MS4wLjABAAAAzldGSVwtY2W6l93gO8apRu2F9xjIFx7sEnamEgTw7pTDPtlZf7UoMjxHKuhLyRjj",
+  "image": "https://p3-pc-sign.douyinpic.com/obj/tos-cn-p-0015/okaQgEtE982QpAAfmhuE4vBQpWeDABFSD94Axg?from=876277922&lk3s=343af0a2&x-expires=2088694800&x-signature=OfLMvYrZo7IIqgf5C8e4WAw21Cs%3D",
+  "corners": [
+   [
+    0.5514019131660461,
+    0.4842105209827423
+   ],
+   [
+    0.8909657001495361,
+    0.5508772134780884
+   ],
+   [
+    0.6386292576789856,
+    0.7245614528656006
+   ],
+   [
+    0.22429907321929932,
+    0.6140350699424744
+   ]
+  ],
+  "faces": "rnbakabnr..........c.....c.p.p.p.p.p..................P.P.P.P.P.C.....C..........RNBAKABNR"
+ },
+ {
+  "id": 286,
+  "sha256": "965c1f59a1aa13bd3bcdf95a53ab7da294847b2c95d1cb24c8102879b79e41e8",
+  "source": "https://openstax.org/books/lifespan-development/pages/16-1-the-meaning-of-aging-in-late-adulthood",
+  "image": "https://openstax.org/apps/image-cdn/v1/f%3Dwebp/apps/archive/20260604.144757/resources/c255ed8a137caac79db972ecb089a147e4a1cf03",
+  "corners": [
+   [
+    0.6233332753181458,
+    0.5183585286140442
+   ],
+   [
+    0.7083332538604736,
+    0.7429805397987366
+   ],
+   [
+    0.35333332419395447,
+    0.8120951056480408
+   ],
+   [
+    0.31833332777023315,
+    0.5745140314102173
+   ]
+  ],
+  "faces": "?.bak...r....a......?.bcnc.p.?.p...p......p....?......P...P.?.P.C..R..?......?...?.BAKA..?"
+ },
+ {
+  "id": 287,
+  "sha256": "dcc565f34d1d2cbb07eac798587c10cb160ad7543c97806e62a16ceeca842eec",
+  "source": "https://commons.wikimedia.org/wiki/File:Chess_%E8%B1%A1%E6%A3%8B_%285281695133%29.jpg",
+  "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/36/Chess_%E8%B1%A1%E6%A3%8B_%285281695133%29.jpg/960px-Chess_%E8%B1%A1%E6%A3%8B_%285281695133%29.jpg",
+  "corners": [
+   [
+    0.7799999713897705,
+    0.36666667461395264
+   ],
+   [
+    0.6899999976158142,
+    0.7688889503479004
+   ],
+   [
+    0.05999999865889549,
+    0.6177778244018555
+   ],
+   [
+    0.3033333420753479,
+    0.2755555808544159
+   ]
+  ],
+  "faces": "....kab......a........b..........C........p..?.......p....p......R.B........?....?.BAK...."
+ },
+ {
+  "id": 288,
+  "sha256": "1dd367456c2cab20a2b348f827d5de7fa91ca5ef644bd88e8994f4ab30b45388",
+  "source": "https://github.com/TheOne1006/chinese-chess-recognition/blob/e87e9b18f3f42ec5b12dd449d005197f2394c383/assets/demo001.png",
+  "image": "https://raw.githubusercontent.com/TheOne1006/chinese-chess-recognition/e87e9b18f3f42ec5b12dd449d005197f2394c383/assets/demo001.png",
+  "corners": [
+   [
+    0.6783333420753479,
+    0.5395894646644592
+   ],
+   [
+    0.7083332538604736,
+    0.8856304883956909
+   ],
+   [
+    0.38333332538604736,
+    0.8826979398727417
+   ],
+   [
+    0.43333327770233154,
+    0.5483870506286621
+   ]
+  ],
+  "faces": "RNBAKABNR..........C.....C.P.P.P.P.P..................p.p.p.p.p.c.....c..........rnbakabnr"
+ },
+ {
+  "id": 289,
+  "sha256": "af6c463bdda43d0716992e8a1beea62ab17953ce0c43c17ee334a36d5f92d9cd",
+  "source": "https://github.com/TheOne1006/chinese-chess-recognition/blob/e87e9b18f3f42ec5b12dd449d005197f2394c383/assets/game_perspective.jpeg",
+  "image": "https://raw.githubusercontent.com/TheOne1006/chinese-chess-recognition/e87e9b18f3f42ec5b12dd449d005197f2394c383/assets/game_perspective.jpeg",
+  "corners": [
+   [
+    0.1088888868689537,
+    0.07800000160932541
+   ],
+   [
+    0.8911111354827881,
+    0.07800000160932541
+   ],
+   [
+    0.8888888955116272,
+    0.9039999842643738
+   ],
+   [
+    0.1066666692495346,
+    0.9039999842643738
+   ]
+  ],
+  "faces": "rnbakabnr..........c.....c.p.p.p.p.p..................P.P.P.P.P.C.....C..........RNBAKABNR"
+ },
+ {
+  "id": 290,
+  "sha256": "9d38aa3a0050e623116e229ae4a13fe03e269672872e3fdf1e6f8558a8acdf87",
+  "source": "https://github.com/TheOne1006/chinese-chess-recognition/blob/e87e9b18f3f42ec5b12dd449d005197f2394c383/assets/perspective.webp",
+  "image": "https://raw.githubusercontent.com/TheOne1006/chinese-chess-recognition/e87e9b18f3f42ec5b12dd449d005197f2394c383/assets/perspective.webp",
+  "corners": [
+   [
+    0.07555556297302246,
+    0.1080000028014183
+   ],
+   [
+    0.9200000166893005,
+    0.07800000160932541
+   ],
+   [
+    0.8711110949516296,
+    0.9300000071525574
+   ],
+   [
+    0.07555556297302246,
+    0.8619999885559082
+   ]
+  ],
+  "faces": "??b.ka...?..Pa........b..................N...................n.....r.RN.....C....R..AKABcc"
+ },
+ {
+  "id": 291,
+  "sha256": "6a1318c4c9f5731c53e3b4ab57975fa8c7fe92dab8acb596809d04041afe2827",
+  "source": "https://github.com/TheOne1006/chinese-chess-recognition/blob/e87e9b18f3f42ec5b12dd449d005197f2394c383/docs/sota/origin/1.png",
+  "image": "https://raw.githubusercontent.com/TheOne1006/chinese-chess-recognition/e87e9b18f3f42ec5b12dd449d005197f2394c383/docs/sota/origin/1.png",
+  "corners": [
+   [
+    0.3683333098888397,
+    0.3826366662979126
+   ],
+   [
+    0.6133333444595337,
+    0.4083601236343384
+   ],
+   [
+    0.5983332991600037,
+    0.8553054928779602
+   ],
+   [
+    0.28833332657814026,
+    0.7781350612640381
+   ]
+  ],
+  "faces": "??BAKABNR.............C..C.P.P.P.P.P..................p.p.p.p.p.c....nc..........rnbakab.r"
+ },
+ {
+  "id": 292,
+  "sha256": "5c893e284ece50aeec7cde860476db2fbf225a6822373a320426e7abb3af0e55",
+  "source": "https://github.com/TheOne1006/chinese-chess-recognition/blob/e87e9b18f3f42ec5b12dd449d005197f2394c383/docs/sota/origin/10.png",
+  "image": "https://raw.githubusercontent.com/TheOne1006/chinese-chess-recognition/e87e9b18f3f42ec5b12dd449d005197f2394c383/docs/sota/origin/10.png",
+  "corners": [
+   [
+    0.8266666531562805,
+    0.22171944379806519
+   ],
+   [
+    0.8733332753181458,
+    0.85294109582901
+   ],
+   [
+    0.15166667103767395,
+    0.848416268825531
+   ],
+   [
+    0.25333333015441895,
+    0.22171944379806519
+   ]
+  ],
+  "faces": ".....k............?..aR....p..............p....P..rC.....p....?...C.An..?...K..c?.CP...B.?"
+ },
+ {
+  "id": 293,
+  "sha256": "0cc5b466b236c618f01ede7e8aa2e2d0c4b63d6e806703a2f81411eafaf0e046",
+  "source": "https://github.com/TheOne1006/chinese-chess-recognition/blob/e87e9b18f3f42ec5b12dd449d005197f2394c383/docs/sota/origin/14.png",
+  "image": "https://raw.githubusercontent.com/TheOne1006/chinese-chess-recognition/e87e9b18f3f42ec5b12dd449d005197f2394c383/docs/sota/origin/14.png",
+  "corners": [
+   [
+    0.4899999499320984,
+    0.4604105055332184
+   ],
+   [
+    0.6466665863990784,
+    0.6686216592788696
+   ],
+   [
+    0.37166664004325867,
+    0.9090908765792847
+   ],
+   [
+    0.2633333206176758,
+    0.6011729836463928
+   ]
+  ],
+  "faces": "r.bakab.r..........cn...nc.p.p.p.p.p..................P.P.P.P.P.C..C.N.?........?RNBAKAB??"
+ },
+ {
+  "id": 296,
+  "sha256": "e4bffe9459b984c3cb931a9268afd53ba4c7ce0728d29304bab5b3f4b18e1802",
+  "source": "https://github.com/TheOne1006/chinese-chess-recognition/blob/e87e9b18f3f42ec5b12dd449d005197f2394c383/docs/sota/origin/6.png",
+  "image": "https://raw.githubusercontent.com/TheOne1006/chinese-chess-recognition/e87e9b18f3f42ec5b12dd449d005197f2394c383/docs/sota/origin/6.png",
+  "corners": [
+   [
+    0.6916667222976685,
+    0.25777778029441833
+   ],
+   [
+    0.8183333873748779,
+    0.742222249507904
+   ],
+   [
+    0.2133333384990692,
+    0.7622222304344177
+   ],
+   [
+    0.2266666740179062,
+    0.2866666615009308
+   ]
+  ],
+  "faces": ".abak.b......a....?.pc..n....p.p.N.?p......p......R???P.P.P.??P..N...??C...........BAKAB.?"
+ },
+ {
+  "id": 297,
+  "sha256": "27fc86d6cd552e4c8604305726a21f12d01fb647c295f85411af6c3495e5caba",
+  "source": "https://github.com/TheOne1006/chinese-chess-recognition/blob/e87e9b18f3f42ec5b12dd449d005197f2394c383/docs/sota/origin/7.png",
+  "image": "https://raw.githubusercontent.com/TheOne1006/chinese-chess-recognition/e87e9b18f3f42ec5b12dd449d005197f2394c383/docs/sota/origin/7.png",
+  "corners": [
+   [
+    0.8199999928474426,
+    0.3802817165851593
+   ],
+   [
+    0.7283333539962769,
+    0.7816901803016663
+   ],
+   [
+    0.18333332240581512,
+    0.6384976506233215
+   ],
+   [
+    0.37333330512046814,
+    0.27699533104896545
+   ]
+  ],
+  "faces": "..C.kabp.....ar....c.c..n..p...p.pCp.n.........p...P..P...P...PN...B.N..?..........BAKA.R."
+ },
+ {
+  "id": 298,
+  "sha256": "9527c97db4b3e6c4346d7d9389e076826425710194673302b09741b3e94880d2",
+  "source": "https://github.com/Shirakawa-Kotone/chinese-chess-helper/blob/91237c52bf924e0665cdb69d73329e198dd73349/local-cchess/examples/demo001.png",
+  "image": "https://raw.githubusercontent.com/Shirakawa-Kotone/chinese-chess-helper/91237c52bf924e0665cdb69d73329e198dd73349/local-cchess/examples/demo001.png",
+  "corners": [
+   [
+    0.21770334243774414,
+    0.32807019352912903
+   ],
+   [
+    0.8062200546264648,
+    0.3210526406764984
+   ],
+   [
+    0.9258373379707336,
+    0.780701756477356
+   ],
+   [
+    0.07416267693042755,
+    0.7859649658203125
+   ]
+  ],
+  "faces": "....K.....................................................C....???.C....???.r....???aka..."
+ },
+ {
+  "id": 299,
+  "sha256": "421b97cb38f3c5f5b48648745fb5115359d95f0c03fafd025c1a92dd7ba6eed0",
+  "source": "https://github.com/Shirakawa-Kotone/chinese-chess-helper/blob/91237c52bf924e0665cdb69d73329e198dd73349/local-cchess/examples/demo002.png",
+  "image": "https://raw.githubusercontent.com/Shirakawa-Kotone/chinese-chess-helper/91237c52bf924e0665cdb69d73329e198dd73349/local-cchess/examples/demo002.png",
+  "corners": [
+   [
+    0.15756303071975708,
+    0.1941964328289032
+   ],
+   [
+    0.6092436909675598,
+    0.1629464328289032
+   ],
+   [
+    0.8508403301239014,
+    0.6071428656578064
+   ],
+   [
+    0.29201680421829224,
+    0.7098214626312256
+   ]
+  ],
+  "faces": "..ba.a......R....PCp..kb...C.?Nn.p.n.r.......P.N.P...P...pp...P........B.c..A......B.KA..."
+ },
+ {
+  "id": 300,
+  "sha256": "1f22d3e599ec1b294c1e4b6582396a6cc6a5592827e7cfe512572d0a352ddda1",
+  "source": "https://github.com/Shirakawa-Kotone/chinese-chess-helper/blob/91237c52bf924e0665cdb69d73329e198dd73349/local-cchess/examples/demo005.png",
+  "image": "https://raw.githubusercontent.com/Shirakawa-Kotone/chinese-chess-helper/91237c52bf924e0665cdb69d73329e198dd73349/local-cchess/examples/demo005.png",
+  "corners": [
+   [
+    0.16535432636737823,
+    0.2604651153087616
+   ],
+   [
+    0.7769028544425964,
+    0.24186046421527863
+   ],
+   [
+    0.9002624750137329,
+    0.9069766998291016
+   ],
+   [
+    0.08136484026908875,
+    0.9232558608055115
+   ]
+  ],
+  "faces": "RNBAKABR...........C....N.CPc..P.P.P..P............p..p.p.p...p..n.c.n...........r.bakab.r"
+ },
+ {
+  "id": 302,
+  "sha256": "79096bb190c3b38e4262655f6b050e8af0966975325af255431b9242e971cb95",
+  "source": "https://github.com/Shirakawa-Kotone/chinese-chess-helper/blob/91237c52bf924e0665cdb69d73329e198dd73349/local-cchess/examples/video001-2.jpg",
+  "image": "https://raw.githubusercontent.com/Shirakawa-Kotone/chinese-chess-helper/91237c52bf924e0665cdb69d73329e198dd73349/local-cchess/examples/video001-2.jpg",
+  "corners": [
+   [
+    0.7333332896232605,
+    0.07624632865190506
+   ],
+   [
+    0.8066666126251221,
+    0.9090908765792847
+   ],
+   [
+    0.12833333015441895,
+    0.8914955854415894
+   ],
+   [
+    0.226666659116745,
+    0.07624632865190506
+   ]
+  ],
+  "faces": "..bak........a.....R..b....p...C.......r.......P...R.......n......nB....r..C........AKAB.."
+ },
+ {
+  "id": 303,
+  "sha256": "7a13fc78b5d966d7fc9222815d898cb61aa9bd16855ba2f2a10bba16cb7940c7",
+  "source": "https://github.com/Shirakawa-Kotone/chinese-chess-helper/blob/91237c52bf924e0665cdb69d73329e198dd73349/local-cchess/examples/video023-021.jpg",
+  "image": "https://raw.githubusercontent.com/Shirakawa-Kotone/chinese-chess-helper/91237c52bf924e0665cdb69d73329e198dd73349/local-cchess/examples/video023-021.jpg",
+  "corners": [
+   [
+    0.8193146586418152,
+    0.21228070557117462
+   ],
+   [
+    0.8660436272621155,
+    0.5228070020675659
+   ],
+   [
+    0.05607476830482483,
+    0.5017544031143188
+   ],
+   [
+    0.13084112107753754,
+    0.19649122655391693
+   ]
+  ],
+  "faces": ".B.AKABNR.............C..C.?.p.....P??....P..??...N...p?.RP.p.r.......c...c.a.....rbaknb.p"
+ },
+ {
+  "id": 304,
+  "sha256": "8925bd46004fc24aecbcc63867667bb89237e498ac548d77c245f37eddd33af5",
+  "source": "https://github.com/Shirakawa-Kotone/chinese-chess-helper/blob/91237c52bf924e0665cdb69d73329e198dd73349/local-cchess/examples/video026-036.jpg",
+  "image": "https://raw.githubusercontent.com/Shirakawa-Kotone/chinese-chess-helper/91237c52bf924e0665cdb69d73329e198dd73349/local-cchess/examples/video026-036.jpg",
+  "corners": [
+   [
+    0.031152650713920593,
+    0.601754367351532
+   ],
+   [
+    0.4828660786151886,
+    0.5
+   ],
+   [
+    0.8504673838615417,
+    0.7122806906700134
+   ],
+   [
+    0.3426791727542877,
+    0.8859649896621704
+   ]
+  ],
+  "faces": ".....R?......k.N........n......p.p.p...............B.....rP...?r....C...............cK...."
+ },
+ {
+  "id": 305,
+  "sha256": "925b7f08412829614445adc26ab459fd020235f1ab5f262fac005148b2c4f999",
+  "source": "https://github.com/Shirakawa-Kotone/chinese-chess-helper/blob/91237c52bf924e0665cdb69d73329e198dd73349/local-cchess/examples/video20-010.jpg",
+  "image": "https://raw.githubusercontent.com/Shirakawa-Kotone/chinese-chess-helper/91237c52bf924e0665cdb69d73329e198dd73349/local-cchess/examples/video20-010.jpg",
+  "corners": [
+   [
+    0.4423676133155823,
+    0.5421053171157837
+   ],
+   [
+    0.8940809369087219,
+    0.6052631139755249
+   ],
+   [
+    0.6355140209197998,
+    0.8666666150093079
+   ],
+   [
+    0.0031152600422501564,
+    0.7070176005363464
+   ]
+  ],
+  "faces": "??BAKABNR.........?N.C...C.?P.P..P.P?........?p.......pR..p.p.p.cn....c...........rbakabnr"
+ },
+ {
+  "id": 306,
+  "sha256": "57886c2c899583672eb7feb907bc0e2056c7aa7eea7fb61829f48f57ca7f76e8",
+  "source": "https://github.com/AcidYoghurt/ros2_cchess/blob/ebc5dfa38bfc8d96d061a00aa684f7e35a7c6ea7/temp/debug_after.jpg",
+  "image": "https://raw.githubusercontent.com/AcidYoghurt/ros2_cchess/ebc5dfa38bfc8d96d061a00aa684f7e35a7c6ea7/temp/debug_after.jpg",
+  "corners": [
+   [
+    0.7083333730697632,
+    0.2688888907432556
+   ],
+   [
+    0.6766666173934937,
+    0.7177778482437134
+   ],
+   [
+    0.3033333420753479,
+    0.6711111068725586
+   ],
+   [
+    0.3283333480358124,
+    0.22888889908790588
+   ]
+  ],
+  "faces": "RNBAKABNR............C.....P.P.P.P.P..................p.p.C.p.p.cn...nc..........r.bakab.r"
+ },
+ {
+  "id": 307,
+  "sha256": "e8ddbe64ca5dcb7164422ffdd68fa4b1360b0045e7af8a39dc20e96a33d9c1a6",
+  "source": "https://github.com/cheese2020/Chinese-Chess-Recognition/blob/85e4e87f2a73059843c25937edee098fdf9f1506/examples/example_0319_9.png",
+  "image": "https://raw.githubusercontent.com/cheese2020/Chinese-Chess-Recognition/85e4e87f2a73059843c25937edee098fdf9f1506/examples/example_0319_9.png",
+  "corners": [
+   [
+    0.7283332943916321,
+    0.25561797618865967
+   ],
+   [
+    0.7916666269302368,
+    0.8230337500572205
+   ],
+   [
+    0.17000000178813934,
+    0.800561785697937
+   ],
+   [
+    0.2516666352748871,
+    0.26404494047164917
+   ]
+  ],
+  "faces": ".n..kab......a...n....b.c..?.p.....p....p..r.??...R.p.??P.N...PB.N.C...B....C.......AKA..."
+ },
+ {
+  "id": 308,
+  "sha256": "2e83fb084b73a0c77a31340525ce63a4a0fee5624f64362ad66591208014ff42",
+  "source": "https://www.bilibili.com/video/BV1Rssp6DEpZ/",
+  "image": "https://i0.hdslb.com/bfs/archive/f044f19e4a3d7955891d71223e6dd477442b4032.jpg",
+  "corners": [
+   [
+    0.7599999904632568,
+    0.13555556535720825
+   ],
+   [
+    0.815000057220459,
+    0.8777778148651123
+   ],
+   [
+    0.0833333432674408,
+    0.8822222948074341
+   ],
+   [
+    0.1300000101327896,
+    0.13555556535720825
+   ]
+  ],
+  "faces": "?NBAKABNR..........C.....C.P.P.P.P.P..................p.p.p.p.p.c.....c..........rnbakabnr"
+ },
+ {
+  "id": 309,
+  "sha256": "8b9dc1c1edfb0bb26dce7c300a206e25f123d56f3338a7333f22b7e10af932c6",
+  "source": "https://www.bilibili.com/video/BV1k1kezZEXP/",
+  "image": "https://i2.hdslb.com/bfs/archive/82174a204ac0254633e2ab741968e116282cbc6e.jpg",
+  "corners": [
+   [
+    0.9100000262260437,
+    0.13333332538604736
+   ],
+   [
+    0.90666663646698,
+    0.9799998998641968
+   ],
+   [
+    0.07500000298023224,
+    0.9222221374511719
+   ],
+   [
+    0.1366666555404663,
+    0.013333329930901527
+   ]
+  ],
+  "faces": "..baka................bR...C.N.....p.n.............P..P.p.....P..r..........A.....?BAK...."
+ },
+ {
+  "id": 310,
+  "sha256": "18c6bca6d4da02b3b9805b2a1f845584122eaa8d3316eb0c287a8654497c2ecc",
+  "source": "https://www.bilibili.com/video/BV1bPV36jEi4/",
+  "image": "https://i2.hdslb.com/bfs/archive/90a4e4b84271522539977ae024df3e973b7321d8.jpg",
+  "corners": [
+   [
+    0.7350000143051147,
+    0.24444444477558136
+   ],
+   [
+    0.798333466053009,
+    0.8777778148651123
+   ],
+   [
+    0.16500000655651093,
+    0.8844444751739502
+   ],
+   [
+    0.21833333373069763,
+    0.25555557012557983
+   ]
+  ],
+  "faces": "rn??kabnr..??......c.??..c.p.p.?.p.p....?.............P.P.P.P.P.C.....C..........RNBAKABNR"
+ },
+ {
+  "id": 311,
+  "sha256": "e12cf2120cd8df944f7bac282716730aa187377508e10ea6cc7b3aaa067e87de",
+  "source": "https://www.bilibili.com/video/BV1Wb411m7gb/",
+  "image": "https://i1.hdslb.com/bfs/archive/8a4443afeb4d1b6b5521c5105609ee739707c965.jpg",
+  "corners": [
+   [
+    0.7783333659172058,
+    0.4266666769981384
+   ],
+   [
+    0.8833333849906921,
+    0.9200000166893005
+   ],
+   [
+    0.27666667103767395,
+    0.8826667070388794
+   ],
+   [
+    0.37833333015441895,
+    0.41066667437553406
+   ]
+  ],
+  "faces": ".........................C.....P.P........................p...........c..................."
+ },
+ {
+  "id": 312,
+  "sha256": "bde87c8c574a7aa7e7b278ea519b7ddf47e712dd55d034311f791e8be50ee2f0",
+  "source": "https://www.bilibili.com/video/BV12E411d75m/",
+  "image": "https://i1.hdslb.com/bfs/archive/4e4be73efdfe91eec263d3e81a790adaabe77e51.jpg",
+  "corners": [
+   [
+    0.7266667485237122,
+    0.46153849363327026
+   ],
+   [
+    0.8066666126251221,
+    0.8609467148780823
+   ],
+   [
+    0.31833332777023315,
+    0.8639052510261536
+   ],
+   [
+    0.3983333706855774,
+    0.4822484850883484
+   ]
+  ],
+  "faces": "?...KAB......A..r.C.N.B...NP..P..P.P..P.P.C.......n...p...p...p..n.b.c........c...rbaka..."
+ },
+ {
+  "id": 438,
+  "sha256": "99d60f2b39ec94affad71c2f52ae9c163afb7c8e796e3b4a32ac03080a1315c1",
+  "source": "https://commons.wikimedia.org/wiki/File:Xiangqi.JPG",
+  "image": "https://upload.wikimedia.org/wikipedia/commons/8/89/Xiangqi.JPG",
+  "corners": [
+   [
+    0.8483332991600037,
+    0.06444443762302399
+   ],
+   [
+    0.8483332991600037,
+    0.9222221374511719
+   ],
+   [
+    0.0949999988079071,
+    0.9244443774223328
+   ],
+   [
+    0.10499999672174454,
+    0.07999999821186066
+   ]
+  ],
+  "faces": "rnbakabnr..........c.....c.p.p.p.p.p..................P.P.P.P.P.C.....C..........RNBAKABNR"
+ },
+ {
+  "id": 439,
+  "sha256": "bce821debd8ed35eb73e6c0d4dafeebdc2c850c7695f1ac225faf3b75549e0a3",
+  "source": "https://haokan.baidu.com/v?pd=wisenatural&vid=3148471157008520183",
+  "image": "https://pic.rmb.bdstatic.com/1ddc75e3594306aacdb197039e11b4fe.jpeg%40s_0%2Cw_800%2Ch_1000%2Cq_80%2Cf_auto",
+  "corners": [
+   [
+    0.2199999988079071,
+    0.09198813140392303
+   ],
+   [
+    0.6366666555404663,
+    0.11869435757398605
+   ],
+   [
+    0.7049999833106995,
+    0.8902077078819275
+   ],
+   [
+    0.14666667580604553,
+    0.8664687871932983
+   ]
+  ],
+  "faces": "R.BAKABNR..........c.....C...P.c.P.PPN................p.p.p.p.p..................rnbakabnr"
+ },
+ {
+  "id": 440,
+  "sha256": "6df4e7cb70f61cf6aea8d29aff97ba4d3ddbaddc2b36dce42e59c426a3da9c1c",
+  "source": "https://www.sohu.com/a/586899372_121124665",
+  "image": "https://p8.itc.cn/q_70/images03/20220921/a74e13c52d794033ba274af7019ac45c.jpeg",
+  "corners": [
+   [
+    0.7416666150093079,
+    -0.0078125
+   ],
+   [
+    0.8433333039283752,
+    0.9453125
+   ],
+   [
+    0.11666666716337204,
+    0.96875
+   ],
+   [
+    0.2150000035762787,
+    0.0
+   ]
+  ],
+  "faces": ".R.AKAB.......C...?.N.B..C.?.c.P...P......PN...p......p...p.p.p.cn.b.n......a.....rbak...r"
+ },
+ {
+  "id": 443,
+  "sha256": "b79603c76f25242d79c2890451110119d10aa6cf8c3db0662180386b9375f453",
+  "source": "https://baike.so.com/gallery/list?eid=5413380&ghid=first&pic_idx=1&sid=7564663",
+  "image": "https://so1.360tres.com/t01cdbed4bbd7af7ffd.jpg",
+  "corners": [
+   [
+    0.25999999046325684,
+    0.20888887345790863
+   ],
+   [
+    0.7566667199134827,
+    0.14888888597488403
+   ],
+   [
+    0.8849999904632568,
+    0.9866666197776794
+   ],
+   [
+    0.14499999582767487,
+    0.9533332586288452
+   ]
+  ],
+  "faces": "???akabn.???...r..??n.b....p.N.....p....R.............P.......P..C..........A......B.KA.NR"
+ },
+ {
+  "id": 444,
+  "sha256": "bafa8a166f2b316a0c0fd9c5cedbb0b3af0cf5f1c62a9aed7465a4f79994348c",
+  "source": "https://k.sina.cn/article_7316291782_1b415c0c600100tndc.html",
+  "image": "https://k.sinaimg.cn/n/sinakd20200813ac/320/w640h480/20200813/0716-ixreehp6277481.jpg/w700d1q75cms.jpg",
+  "corners": [
+   [
+    0.1666666716337204,
+    -0.11555556207895279
+   ],
+   [
+    0.8583334684371948,
+    -0.13333334028720856
+   ],
+   [
+    1.1083333492279053,
+    0.8199999928474426
+   ],
+   [
+    -0.15833333134651184,
+    0.8488889336585999
+   ]
+  ],
+  "faces": "???????????????????????????P.P.P.P.P....C.R....pn.....p...p.p.p...c...c..........??bakabn?"
+ },
+ {
+  "id": 445,
+  "sha256": "a5963fc2dd626bed5ca380247afe1f20f235de7c045b808ba64dbd7e61cefe0c",
+  "source": "https://www.worldnomads.com/create/scholarships/photography/2018/applications/xiangqi",
+  "image": "https://media.worldnomads.com/scholarshipphoto2018uploads/031a7306.jpg",
+  "corners": [
+   [
+    0.4699999988079071,
+    0.25
+   ],
+   [
+    0.721666693687439,
+    0.4749999940395355
+   ],
+   [
+    0.550000011920929,
+    0.8974999785423279
+   ],
+   [
+    0.28166666626930237,
+    0.625
+   ]
+  ],
+  "faces": "...AK.B......A........B....P.......P..P.c......p...p..........r..R.b........a.....C..?k..."
+ }
+]

@@ -7,6 +7,8 @@ import android.graphics.*;
 import android.net.Uri;
 import android.os.*;
 import android.provider.*;
+import android.view.Gravity;
+import android.view.View;
 import android.widget.*;
 import com.sojourners.chess.manual.PgnChessManualImpl;
 import java.io.*;
@@ -709,7 +711,7 @@ final class DocumentActions {
             if (detector == null) detector = new Detector(a);
             Bitmap bitmap = bitmap(uri);
             try {
-              return detector.read(bitmap);
+              return detector.readForEditor(bitmap);
             } finally {
               bitmap.recycle();
             }
@@ -734,9 +736,44 @@ final class DocumentActions {
         .show();
   }
 
-  private void editDiagram(Detector.Recognition result) {
-    a.enterEditor(
-        result.board, a.game.pos().red, result.review, result.imageFlipped, result.partial);
+  void editDiagram(Detector.Recognition result) {
+    if (result.playable()) {
+      a.enterEditor(
+          result.board,
+          result.redToMove(a.game.pos().red),
+          result.review,
+          result.imageFlipped,
+          false);
+      return;
+    }
+    // A partially visible board is offered explicitly as an editing aid, never as a new game.
+    FrameLayout content = a.findViewById(android.R.id.content);
+    View old = content.findViewWithTag("recognition-draft");
+    if (old != null) content.removeView(old);
+    LinearLayout bar = new LinearLayout(a);
+    bar.setTag("recognition-draft");
+    bar.setGravity(Gravity.CENTER_VERTICAL);
+    bar.setPadding(a.ui.d(12), a.ui.d(5), a.ui.d(6), a.ui.d(5));
+    bar.setBackgroundColor(Ui.PAPER);
+    bar.setElevation(a.ui.d(8));
+    bar.addView(
+        a.ui.label("未识别出合法局面。" + result.problem(), 14, Ui.INK),
+        new LinearLayout.LayoutParams(0, -2, 1));
+    bar.addView(
+        a.ui.button(
+            "手动补子",
+            true,
+            () -> {
+              content.removeView(bar);
+              a.enterEditor(
+                  result.board,
+                  result.redToMove(a.game.pos().red),
+                  result.review,
+                  result.imageFlipped,
+                  true);
+            }));
+    content.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+    bar.postDelayed(() -> content.removeView(bar), 10000);
   }
 
   Bitmap bitmap(Uri uri) throws IOException {

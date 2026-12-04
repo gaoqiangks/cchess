@@ -287,6 +287,26 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     png.delete();
   }
 
+  public void testIllegalRecognitionRequiresExplicitManualEditing() throws Exception {
+    initial();
+    Game original = ui(() -> a.game);
+    char[][] board = Position.empty();
+    board[0][4] = 'k';
+    Detector.Recognition incomplete = Detector.oriented(board, new java.util.BitSet());
+    ui(
+        () -> {
+          a.files.editDiagram(incomplete);
+          return null;
+        });
+    assertFalse(ui(() -> a.editing));
+    assertSame(original, ui(() -> a.game));
+    click("手动补子");
+    assertTrue(ui(() -> a.editing));
+    click("完成");
+    assertTrue(ui(() -> a.editing));
+    assertSame(original, ui(() -> a.game));
+  }
+
   public void testImportedImagesKeepTheirViewingSide() throws Exception {
     initial();
     boolean originalFlip = a.prefs.flag("flip", false);

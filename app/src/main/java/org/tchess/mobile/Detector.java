@@ -18,6 +18,7 @@ final class Detector implements AutoCloseable {
   private final int threads;
   private RotatedPieces rotatedPieces;
   private final PrintedDiagrams printedDiagrams;
+  private final PhotographReader photographed;
 
   Detector(Context ctx) throws Exception {
     this(ctx, Math.min(3, Runtime.getRuntime().availableProcessors()));
@@ -30,6 +31,7 @@ final class Detector implements AutoCloseable {
     unpack(ctx, "model/yolov11.onnx", model);
     env = OrtEnvironment.getEnvironment();
     printedDiagrams = new PrintedDiagrams(context, env, threads);
+    photographed = new PhotographReader(context, env, threads);
     try (OrtSession.SessionOptions opts = new OrtSession.SessionOptions()) {
       opts.setIntraOpNumThreads(intraOpThreads);
       session = env.createSession(model.getPath(), opts);
@@ -58,6 +60,7 @@ final class Detector implements AutoCloseable {
   static class Box {
     final char piece;
     final float cx, cy, w, h, score, knightScore;
+    float[] candidates;
 
     Box(char p, float x, float y, float w, float h, float score) {
       this(p, x, y, w, h, score, Character.toLowerCase(p) == 'n' ? score : 0);
@@ -127,7 +130,7 @@ final class Detector implements AutoCloseable {
             int knight = LABELS.indexOf(label == 'b' ? 'n' : 'N');
             knightScore = data.get((4 + knight) * cols + i);
           } else if (label == 'n' || label == 'N') knightScore = score;
-          boxes.add(
+          Box region =
               new Box(
                   label,
                   source.left + (data.get(i) - dx) * source.width() / w,
@@ -135,7 +138,14 @@ final class Detector implements AutoCloseable {
                   data.get(cols * 2 + i) * source.width() / w,
                   data.get(cols * 3 + i) * source.height() / h,
                   score,
-                  knightScore));
+                  knightScore);
+          if (label != '0') {
+            region.candidates = new float[LayoutCandidates.LABELS.length()];
+            for (int k = 0; k < LABELS.length() - 1; k++)
+              region.candidates[LayoutCandidates.LABELS.indexOf(LABELS.charAt(k))] =
+                  data.get((4 + k) * cols + i);
+          }
+          boxes.add(region);
         }
       }
       return boxes;
@@ -146,6 +156,7 @@ final class Detector implements AutoCloseable {
     final char[][] board;
     final BitSet review;
     final boolean imageFlipped;
+    final int legalTurns;
     Recognition alternative;
     boolean sideBySide;
     boolean partial;
@@ -154,6 +165,29 @@ final class Detector implements AutoCloseable {
       this.board = board;
       this.review = review;
       this.imageFlipped = imageFlipped;
+      legalTurns =
+          (new Position(board, true).engineProblem() == null ? 1 : 0)
+              | (new Position(board, false).engineProblem() == null ? 2 : 0);
+    }
+
+    boolean redToMove(boolean preferred) {
+      return legalTurns == 1 || legalTurns != 2 && preferred;
+    }
+
+    String problem() {
+      boolean red = false, black = false;
+      for (char[] row : board)
+        for (char p : row) {
+          if (p == 'K') red = true;
+          else if (p == 'k') black = true;
+        }
+      if (!red || !black) return !red && !black ? "缺少红帅和黑将" : !red ? "缺少红帅" : "缺少黑将";
+      String reason = new Position(board, redToMove(true)).engineProblem();
+      return reason == null && partial ? "有些交点未能确认" : reason;
+    }
+
+    boolean playable() {
+      return legalTurns != 0 && !partial;
     }
   }
 
@@ -162,6 +196,16 @@ final class Detector implements AutoCloseable {
   }
 
   Recognition read(Bitmap image) throws Exception {
+    Recognition result = readForEditor(image);
+    if (!result.playable()) {
+      if (result.alternative != null && result.alternative.playable()) return result.alternative;
+      throw new IllegalArgumentException(result.problem());
+    }
+    if (result.alternative != null && !result.alternative.playable()) result.alternative = null;
+    return result;
+  }
+
+  Recognition readForEditor(Bitmap image) throws Exception {
     Recognition printed = printedDiagrams.read(image);
     if (printed != null) return printed;
     List<Box> full = detect(image);
@@ -172,13 +216,18 @@ final class Detector implements AutoCloseable {
     } catch (IllegalArgumentException e) {
       missing = e;
     }
-    if (initial != null && oppositePalaces(initial.board)) return initial;
+    if (initial != null && initial.legalTurns != 0) return initial;
     if (missing != null && missing.getMessage() != null && missing.getMessage().contains("多个棋盘"))
       throw missing;
     float aspect = (float) image.getWidth() / image.getHeight();
-    if (aspect > .57f && aspect < 2.65f && !full.isEmpty() && PhotoPlanes.textured(image)) {
-      Recognition photo = photograph(image, full, initial);
-      if (photo != null) return photo;
+    if (aspect > .4f && aspect < 3.2f && PhotoPlanes.textured(image)) {
+      Recognition photo = full.isEmpty() ? null : photograph(image, full, initial);
+      if (photo != null && photo.legalTurns != 0) return photo;
+      if (initial == null || photo != null && oppositePalaces(photo.board)) initial = photo;
+      Recognition plane = photographed.read(image, initial);
+      if (plane != null
+          && (plane.legalTurns != 0 || initial == null || !oppositePalaces(initial.board)))
+        return plane;
     }
     if (initial != null) return initial;
     throw missing;
@@ -211,7 +260,7 @@ final class Detector implements AutoCloseable {
     if (viable < 2 && findBoard(full, null) == null) return null;
     if (previousCount >= 17) {
       Recognition paired = readBothEnds(image, full, previous);
-      if (paired != null) return paired;
+      if (paired != null && paired.legalTurns != 0) return paired;
     }
     List<float[]> planes = new ArrayList<>();
     planes.add(null);
@@ -273,7 +322,7 @@ final class Detector implements AutoCloseable {
         Box b = findBoard(discHints, null);
         if (discScore >= 15 && (discAngle != 0 || previous == null)) {
           Recognition paired = readBothEnds(discsBitmap, discHints, null);
-          if (paired != null) return originalView(paired, discAngle);
+          if (paired != null && paired.legalTurns != 0) return originalView(paired, discAngle);
         }
         Box[] disks = PhysicalDiagram.locate(discsBitmap, b, discHints);
         int count = 0;
@@ -282,7 +331,11 @@ final class Detector implements AutoCloseable {
           if (rotatedPieces == null) rotatedPieces = new RotatedPieces(context, env, threads);
           BitSet review = PhysicalDiagram.covered(discsBitmap, b, disks);
           char[][] pieces = rotatedPieces.read(discsBitmap, disks, review);
-          if (pieces != null) return originalView(oriented(pieces, review), discAngle);
+          if (pieces != null) {
+            Recognition corrected = refineDiscs(discsBitmap, disks, oriented(pieces, review));
+            if (corrected.legalTurns != 0 || previous == null)
+              return originalView(corrected, discAngle);
+          }
         }
       }
       if (bestBitmap != null) {
@@ -521,15 +574,29 @@ final class Detector implements AutoCloseable {
           BitSet uncertain = PhysicalDiagram.covered(image, first, discs);
           physical = rotatedPieces.read(image, discs, uncertain);
           if (physical != null) {
-            position = physical;
-            review = uncertain;
+            return refineDiscs(image, discs, oriented(physical, uncertain));
           }
         }
         if (unreadable && physical == null)
           throw new IllegalArgumentException("没有找到可辨认的象棋局面，请选择含完整棋盘的清晰图片");
       }
       markDuplicateGenerals(position, review);
-      return oriented(position, review);
+      Recognition base = oriented(position, review);
+      if (base.legalTurns != 0) return base;
+      Box[] original = new Box[90];
+      for (int i = 0; i < 90; i++) {
+        Box v = recognised[i];
+        if (v == null || position[i / 9][i % 9] == ' ') continue;
+        Box mapped = new Box(v.piece, l + v.cx / sx, t + v.cy / sy, v.w / sx, v.h / sy, v.score);
+        original[i] = mapped;
+        mapped.candidates = new float[LayoutCandidates.LABELS.length()];
+        for (Box s : new Box[] {v, a[i], z[i], cleaned == null ? null : cleaned[i]}) {
+          if (s != null && s.candidates != null)
+            for (int k = 1; k < mapped.candidates.length; k++)
+              mapped.candidates[k] = Math.max(mapped.candidates[k], s.candidates[k]);
+        }
+      }
+      return refineDiscs(image, original, base);
     } finally {
       if (clean != null) clean.recycle();
       crop.recycle();
@@ -537,8 +604,40 @@ final class Detector implements AutoCloseable {
   }
 
   private static Box transform(Box q, int l, int t, float sx, float sy) {
-    return new Box(
-        q.piece, (q.cx - l) * sx, (q.cy - t) * sy, q.w * sx, q.h * sy, q.score, q.knightScore);
+    Box b =
+        new Box(
+            q.piece, (q.cx - l) * sx, (q.cy - t) * sy, q.w * sx, q.h * sy, q.score, q.knightScore);
+    b.candidates = q.candidates;
+    return b;
+  }
+
+  private Recognition refineDiscs(Bitmap image, Box[] disks, Recognition initial) throws Exception {
+    if (initial.legalTurns != 0) return initial;
+    float[][] scores = new float[90][LayoutCandidates.LABELS.length()];
+    int[] validCounts = new int[15];
+    for (int sq = 0; sq < 90; sq++) {
+      char p = initial.board[sq / 9][sq % 9];
+      if (p != ' ' && Position.canStand(p, sq)) validCounts[LayoutCandidates.LABELS.indexOf(p)]++;
+    }
+    boolean havePalaces = oppositePalaces(initial.board);
+    for (int i = 0; i < 90; i++) {
+      int sq = initial.imageFlipped ? 89 - i : i;
+      char p = initial.board[sq / 9][sq % 9];
+      if (p == ' ') {
+        scores[i][0] = 1;
+        continue;
+      }
+      int k = LayoutCandidates.LABELS.indexOf(p);
+      Box disk = disks[i];
+      if (disk != null && disk.candidates != null) scores[i] = disk.candidates.clone();
+      scores[i][k] = Math.max(scores[i][k], .85f);
+      if (disk == null
+          || !havePalaces
+          || Position.canStand(p, sq) && validCounts[k] <= Position.materialLimit(p)) continue;
+      if (rotatedPieces == null) rotatedPieces = new RotatedPieces(context, env, threads);
+      rotatedPieces.alternatives(image, disk, p, scores[i]);
+    }
+    return LayoutCandidates.resolve(scores, initial);
   }
 
   static Recognition oriented(char[][] position, BitSet review) {
@@ -970,7 +1069,11 @@ final class Detector implements AutoCloseable {
   public void close() throws OrtException {
     try {
       try {
-        printedDiagrams.close();
+        try {
+          printedDiagrams.close();
+        } finally {
+          photographed.close();
+        }
       } finally {
         if (rotatedPieces != null) rotatedPieces.close();
       }

@@ -223,7 +223,14 @@ final class PrintedDiagrams implements AutoCloseable {
         || strongKinds == (1 << 1)
         || strongKinds == (1 << 8)) return null;
     Detector.markDuplicateGenerals(board, review);
-    return Detector.oriented(board, review);
+    Detector.Recognition raw = Detector.oriented(board, review);
+    if (raw.legalTurns != 0) return raw;
+    float[][] candidates = new float[90][15];
+    for (int i = 0; i < 90; i++) {
+      System.arraycopy(data, i * CLASSES + 1 + style * 15, candidates[i], 0, 15);
+      candidates[i][0] += data[i * CLASSES];
+    }
+    return LayoutCandidates.resolve(candidates, raw);
   }
 
   private static boolean fits(char piece, int square, int top, int[] generals) {

@@ -33,6 +33,14 @@ public class GalleryCorpusTest extends InstrumentationTestCase {
     runCorpus("/data/local/tmp/tchess-validation");
   }
 
+  public void testSelectedCorpus() throws Exception {
+    runCorpus("/data/local/tmp/tchess-selected");
+  }
+
+  public void testPhotoRegressionCorpus() throws Exception {
+    runCorpus("/data/local/tmp/tchess-photo-regression");
+  }
+
   private void runCorpus(String folder) throws Exception {
     UiAutomation automation = getInstrumentation().getUiAutomation();
     List<String> images = new ArrayList<>();
@@ -82,15 +90,13 @@ public class GalleryCorpusTest extends InstrumentationTestCase {
                           while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
                         }
                         bitmap = a.files.bitmap(Uri.fromFile(copy));
-                        Detector.Recognition read = detector.read(bitmap);
-                        r.put("fen", new Position(read.board, true).fen().split(" ")[0]);
+                        Detector.Recognition read = detector.readForEditor(bitmap);
+                        record(r, read, false);
                         r.put("review", read.review.toString());
                         r.put("flipped", read.imageFlipped);
                         r.put("partial", read.partial);
                         if (read.alternative != null) {
-                          r.put(
-                              "alternative",
-                              new Position(read.alternative.board, true).fen().split(" ")[0]);
+                          record(r, read.alternative, true);
                           r.put("alternativeFlipped", read.alternative.imageFlipped);
                           r.put("alternativeReview", read.alternative.review.toString());
                           r.put("sideBySide", read.sideBySide);
@@ -116,5 +122,17 @@ public class GalleryCorpusTest extends InstrumentationTestCase {
       pool.shutdownNow();
       getInstrumentation().runOnMainSync(a::finish);
     }
+  }
+
+  private static void record(JSONObject row, Detector.Recognition board, boolean second)
+      throws Exception {
+    Position pos = new Position(board.board, board.redToMove(true));
+    String reason = board.problem();
+    if (board.playable() && pos.engineProblem() != null) throw new AssertionError("非法识图结果");
+    row.put(
+        reason == null ? (second ? "alternative" : "fen") : (second ? "alternativeDraft" : "draft"),
+        pos.fen().split(" ")[0]);
+    if (reason != null) row.put(second ? "alternativeProblem" : "problem", reason);
+    else row.put(second ? "alternativeTurn" : "turn", pos.red ? "w" : "b");
   }
 }

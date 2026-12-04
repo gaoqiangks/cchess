@@ -132,6 +132,29 @@ final class RotatedPieces implements AutoCloseable {
         : null;
   }
 
+  void alternatives(Bitmap image, Detector.Box disk, char color, float[] evidence)
+      throws OrtException {
+    float[] accumulated = new float[TYPES.length()];
+    int samples = 0;
+    for (float scale : new float[] {1f, .88f, 1.12f}) {
+      Face face = new Face(image, disk, scale);
+      if (face.ink == null) continue;
+      float[] scores = classify(face.ink);
+      for (int k = 0; k < scores.length; k++) accumulated[k] += scores[k];
+      samples++;
+    }
+    if (samples == 0) return;
+    float peak = 0;
+    for (float v : accumulated) peak = Math.max(peak, v / samples);
+    if (peak < .065f) return;
+    for (int k = 0; k < TYPES.length(); k++) {
+      char p = TYPES.charAt(k);
+      if (Character.isUpperCase(color)) p = Character.toUpperCase(p);
+      int idx = LayoutCandidates.LABELS.indexOf(p);
+      evidence[idx] = Math.max(evidence[idx], accumulated[k] / samples);
+    }
+  }
+
   private float[] classify(float[] ink) throws OrtException {
     float[] scores = new float[TYPES.length()];
     float[] tensor = new float[BATCH * 3 * SIDE * SIDE], turn = new float[FACE * FACE];
