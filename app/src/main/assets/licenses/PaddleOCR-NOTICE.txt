@@ -1,0 +1,9 @@
+PP-OCRv3 Chinese text recognition model
+Copyright PaddlePaddle Authors. ONNX conversion distributed by RapidOCR.
+Licensed under the Apache License, Version 2.0. See Apache-2.0.txt.
+
+File: model/ch_PP-OCRv3_rec_infer.onnx (unmodified)
+SHA-256: 897a3ededb38fee0dae2c1ccee38241f37df202c9509e3abca02e9217c5ee615
+Origin: https://github.com/PaddlePaddle/PaddleOCR
+Distribution: https://huggingface.co/SWHL/RapidOCR/blob/main/PP-OCRv3/ch_PP-OCRv3_rec_infer.onnx
+Model licensing: https://github.com/RapidAI/RapidOCR/blob/main/python/MODEL_LICENSES.md

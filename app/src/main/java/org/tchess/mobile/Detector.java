@@ -14,12 +14,17 @@ final class Detector implements AutoCloseable {
   private static final float KNIGHT_EVIDENCE = .24f;
   private final OrtEnvironment env;
   private final OrtSession session;
+  private final Context context;
+  private final int threads;
+  private RotatedPieces rotatedPieces;
 
   Detector(Context ctx) throws Exception {
     this(ctx, Math.min(3, Runtime.getRuntime().availableProcessors()));
   }
 
   Detector(Context ctx, int intraOpThreads) throws Exception {
+    context = ctx.getApplicationContext();
+    threads = intraOpThreads;
     File model = new File(ctx.getFilesDir(), "yolov11-v2.onnx");
     unpack(ctx, "model/yolov11.onnx", model);
     env = OrtEnvironment.getEnvironment();
@@ -222,11 +227,30 @@ final class Detector implements AutoCloseable {
             || impossibleElephant(chosen, i)) review.set(i);
       }
       int rejected = discardBadges(crop, board, recognised, position, review);
-      if (pieces == rejected
-          || ((pieces - rejected < 4 || !palace || generals > 2)
-              && !visibleGrid(crop, board)
-              && !confirmedDiagram(first, refined, a, z, position)))
-        throw new IllegalArgumentException("没有找到可辨认的象棋局面，请选择含完整棋盘的图片");
+      boolean unreadable =
+          pieces == rejected
+              || ((pieces - rejected < 4 || !palace || generals > 2)
+                  && !visibleGrid(crop, board)
+                  && !confirmedDiagram(first, refined, a, z, position));
+      boolean incomplete = generals == 1 && pieces - rejected <= 8 && first.score >= .95f;
+      if (unreadable || incomplete) {
+        Box[] discs = PhysicalDiagram.locate(image, first, full);
+        int occupied = 0;
+        if (discs != null) for (Box disc : discs) if (disc != null) occupied++;
+        char[][] physical = null;
+        if (discs != null && (unreadable || occupied >= pieces - rejected + 2)) {
+          if (rotatedPieces == null) rotatedPieces = new RotatedPieces(context, env, threads);
+          BitSet uncertain = PhysicalDiagram.covered(image, first, discs);
+          physical = rotatedPieces.read(image, discs, uncertain);
+          if (physical != null) {
+            position = physical;
+            review = uncertain;
+          }
+        }
+        if (unreadable && physical == null)
+          throw new IllegalArgumentException("没有找到可辨认的象棋局面，请选择含完整棋盘的清晰图片");
+      }
+      markDuplicateGenerals(position, review);
       String layout = com.sojourners.chess.board.ChessBoard.fenCode(position, null);
       if (com.sojourners.chess.util.XiangqiUtils.isReverse(layout)) {
         BitSet rotated = new BitSet(90);
@@ -246,49 +270,23 @@ final class Detector implements AutoCloseable {
         q.piece, (q.cx - l) * sx, (q.cy - t) * sy, q.w * sx, q.h * sy, q.score, q.knightScore);
   }
 
+  static void markDuplicateGenerals(char[][] board, BitSet review) {
+    int red = -1, black = -1;
+    for (int i = 0; i < 90; i++) {
+      char p = board[i / 9][i % 9];
+      if (p != 'k' && p != 'K') continue;
+      int first = p == 'K' ? red : black;
+      if (first >= 0) {
+        review.set(first);
+        review.set(i);
+      } else if (p == 'K') red = i;
+      else black = i;
+    }
+  }
+
   // On long gallery or video screenshots a small diagram may disappear in the initial letterbox.
   private List<Box> findInset(Bitmap image) throws Exception {
-    int w = image.getWidth(),
-        h = image.getHeight(),
-        shortSide = Math.min(w, h),
-        longSide = Math.max(w, h);
-    if (shortSide < 240 || longSide < shortSide * 1.45f) return null;
-    int span = Math.round(shortSide * 1.18f), end = longSide - span;
-    List<Box> best = null;
-    Box previous = null;
-    int bestSupport = 0;
-    for (int offset : new int[] {0, end / 2, end}) {
-      Rect region =
-          w < h ? new Rect(0, offset, w, offset + span) : new Rect(offset, 0, offset + span, h);
-      List<Box> boxes = detect(image, region);
-      Box candidate = findBoard(boxes, null);
-      if (candidate == null
-          || candidate.score < .88f
-          || candidate.cx - candidate.w / 2 < region.left
-          || candidate.cy - candidate.h / 2 < region.top
-          || candidate.cx + candidate.w / 2 > region.right
-          || candidate.cy + candidate.h / 2 > region.bottom) continue;
-      int count = 0;
-      boolean red = false, black = false, general = false;
-      for (Box p : squares(boxes, candidate)) {
-        if (p == null || p.score < .55f) continue;
-        count++;
-        if (Character.isUpperCase(p.piece)) red = true;
-        else black = true;
-        general |= Character.toLowerCase(p.piece) == 'k';
-      }
-      if (count < 6 || !red || !black || !general) continue;
-      if (previous != null
-          && (Math.abs(previous.cx - candidate.cx) > (previous.w + candidate.w) / 2
-              || Math.abs(previous.cy - candidate.cy) > (previous.h + candidate.h) / 2))
-        throw new IllegalArgumentException("图片中有多个棋盘，请裁剪想识别的棋盘后再试");
-      if (count > bestSupport) {
-        bestSupport = count;
-        previous = candidate;
-        best = boxes;
-      }
-    }
-    return best;
+    return InsetDiagram.find(image, bounds -> detect(image, bounds));
   }
 
   private static boolean impossibleElephant(Box piece, int i) {
@@ -417,7 +415,7 @@ final class Detector implements AutoCloseable {
     return squares(boxes, board, knights);
   }
 
-  private static Box findBoard(List<Box> boxes, Box expected) {
+  static Box findBoard(List<Box> boxes, Box expected) {
     Box best = null;
     for (Box q : boxes) {
       if (q.piece != '0'
@@ -513,7 +511,7 @@ final class Detector implements AutoCloseable {
     return max - min >= last / 2 && Integer.bitCount(seen) >= 3 ? score : 0;
   }
 
-  private static Box[] squares(List<Box> boxes, Box board) {
+  static Box[] squares(List<Box> boxes, Box board) {
     return squares(boxes, board, null);
   }
 
@@ -689,6 +687,10 @@ final class Detector implements AutoCloseable {
 
   @Override
   public void close() throws OrtException {
-    session.close();
+    try {
+      if (rotatedPieces != null) rotatedPieces.close();
+    } finally {
+      session.close();
+    }
   }
 }

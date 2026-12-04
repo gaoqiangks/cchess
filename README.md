@@ -2,9 +2,11 @@
 
 本项目移植自 **sojourners 的 TCHESS V2.0**，是供学习、对弈和复盘使用的非官方安卓版。支持从相册识别局面、手动摆子、引擎分析和棋谱管理。适用于 Android 8.0 及以上的 ARM64 手机和 x86_64 设备。[TCHESS 原项目](https://github.com/sojourners/public-Xiangqi) · [本次移植所用的上游版本](https://github.com/sojourners/public-Xiangqi/tree/3f2bfa8373d171509987aaa91f9b6f38efa998f5)
 
-**[下载安卓安装包 0.2.9](https://github.com/gaoqiangks/cchess/releases/download/v0.2.9/TCHESS-Android-0.2.9.apk)** · [版本说明与源码](https://github.com/gaoqiangks/cchess/releases/tag/v0.2.9)
+**[下载安卓安装包 0.2.10](https://github.com/gaoqiangks/cchess/releases/download/v0.2.10/TCHESS-Android-0.2.10.apk)** · [版本说明与源码](https://github.com/gaoqiangks/cchess/releases/tag/v0.2.10)
 
 安装后即可离线识图、摆子、同机双人对弈和管理棋谱。与电脑对弈或分析局面，需要先导入一次皮卡鱼官方棋力权重。[首次安装皮卡鱼棋力权重](#首次安装皮卡鱼棋力权重) · [来源与许可](#来源与许可)
+
+**识别实物棋盘和书封。** 从相册选图即可。遇到倾斜的实物棋盘，应用会沿棋盘线确认交点，逐枚转动棋子图像辨字。大块字幕盖住的位置会在编辑页用橙框提示核对。长截图里的书封小棋盘会从原图放大后再读一次。
 
 <p>
   <img src="docs/screenshots/analysis.png" width="230" alt="棋盘箭头分别标出红黑双方的第 1、2、3 招，下方列出相应招法">
@@ -66,8 +68,10 @@ Linux 或 macOS 可使用 `./gradlew`。调试包在 `app/build/outputs/apk/debu
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 # 此时打开调试版，导入皮卡鱼官方权重，供下面的引擎用例使用。
-adb shell am instrument -w -e class org.tchess.mobile.PortTests,org.tchess.mobile.MobileWorkflowTests org.tchess.mobile.test/android.test.InstrumentationTestRunner
+adb shell am instrument -w -e class org.tchess.mobile.PortTests,org.tchess.mobile.MobileWorkflowTests,org.tchess.mobile.InsetDiagramTest,org.tchess.mobile.RotatedPiecesTest org.tchess.mobile.test/android.test.InstrumentationTestRunner
 ```
+
+0.2.10 在 Android 15 上读出了前一版未能识别的两张实物棋盘和一张书封棋图。逐格核对后，三张原图上可见的 7、5、9 枚棋子的颜色、棋种和位置均正确。另测 8 张 JPEG 重编码或缩放副本，其中 7 张完全符合标注。书封截图缩到长边 1250 像素时，仍有一枚黑车被误判、一枚黑车漏识。建议从相册选择原图。
 
 0.2.9 的签名发布包在 Android 15 上通过 31 项回归测试，覆盖图片朝向、视频控件、棋盘边线偏差和相似棋子的字形复核。
 
@@ -92,6 +96,8 @@ adb shell am instrument -w -e class org.tchess.mobile.PortTests,org.tchess.mobil
 - 签名发布 APK 在两个模拟器上均单独安装、冷启动，实走「炮二平五」获得引擎应着，退出后重新打开可以恢复同一棋步。实体手机的识图速度、耗电和各厂商系统文件选择器尚待实机验证。
 
 ## 来源与许可
+
+- 实物棋子辨字使用 PaddleOCR 的中文 PP-OCRv3 识别模型，ONNX 文件由 RapidOCR 分发，采用 Apache License 2.0。模型随 APK 提供，在手机本地运行。[模型文件与校验值](https://huggingface.co/SWHL/RapidOCR/blob/main/PP-OCRv3/ch_PP-OCRv3_rec_infer.onnx) · [许可与来源说明](app/src/main/assets/licenses/PaddleOCR-NOTICE.txt)
 
 - 榉木棋盘棋面字形取自 [霞鹜文楷 TC](https://github.com/lxgw/LxgwWenkaiTC)，打包为只含棋面用字的字体子集。其 SIL Open Font License 1.1 版权声明在 `app/src/main/assets/licenses/Board-OFL.txt`。
 
