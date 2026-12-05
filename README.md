@@ -2,7 +2,7 @@
 
 本项目移植自 **sojourners 的 TCHESS V2.0**，是供学习、对弈和复盘使用的非官方安卓版。支持从相册识别局面、手动摆子、引擎分析和棋谱管理。适用于 Android 8.0 及以上的 ARM64 手机和 x86_64 设备。[TCHESS 原项目](https://github.com/sojourners/public-Xiangqi) · [本次移植所用的上游版本](https://github.com/sojourners/public-Xiangqi/tree/3f2bfa8373d171509987aaa91f9b6f38efa998f5)
 
-**[下载安卓安装包 0.2.15](https://github.com/gaoqiangks/cchess/releases/download/v0.2.15/TCHESS-Android-0.2.15.apk)** · [版本说明与源码](https://github.com/gaoqiangks/cchess/releases/tag/v0.2.15)
+**[下载安卓安装包 0.2.18](https://github.com/gaoqiangks/cchess/releases/download/v0.2.18/TCHESS-Android-0.2.18.apk)** · [最新版本说明与源码](https://github.com/gaoqiangks/cchess/releases/latest)
 
 安装后即可离线识图、摆子、同机双人对弈和管理棋谱。与电脑对弈或分析局面，需要先导入一次皮卡鱼官方棋力权重。[首次安装皮卡鱼棋力权重](#首次安装皮卡鱼棋力权重) · [来源与许可](#来源与许可)
 
@@ -77,6 +77,8 @@ adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.
 # 此时打开调试版，导入皮卡鱼官方权重，供下面的引擎用例使用。
 adb shell am instrument -w -e class org.tchess.mobile.PortTests,org.tchess.mobile.MobileWorkflowTests,org.tchess.mobile.InsetDiagramTest,org.tchess.mobile.RotatedPiecesTest,org.tchess.mobile.PrintedDiagramsTest,org.tchess.mobile.DiagramGlyphsTest org.tchess.mobile.test/android.test.InstrumentationTestRunner
 ```
+
+0.2.18 改进了实拍棋盘定位和漏子复核。0.2.17 原来出错的 35 张实拍中，有 34 张整盘正确且可直接导入，余下 1 张的 12 个遮挡格留作待核。另留的 86 张棋局中，整盘正确且可导入的数量从 57 张升至 84 张。
 
 0.2.15 新增 RakuXQ 实拍补识别。在 Android 15 上复测同一批 33 张实拍照片，其中完整标注的 11 张，整盘正确数由 6 张增至 9 张。整批 454 张图片中，426 张得到通过棋规的主盘，27 张留作待核对草稿，1 张未读出。
 
