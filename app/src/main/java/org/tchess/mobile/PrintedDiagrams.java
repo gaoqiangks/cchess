@@ -44,13 +44,16 @@ final class PrintedDiagrams implements AutoCloseable {
 
   /** Returns a coarse paper/diagram coverage fraction using the entire image, including margins. */
   static float paper(Bitmap src) {
-    int paper = 0;
-    for (int y = 0; y < 32; y++)
+    int paper = 0, w = src.getWidth();
+    int[] row = new int[w];
+    for (int y = 0; y < 32; y++) {
+      src.getPixels(row, 0, w, 0, (2 * y + 1) * src.getHeight() / 64, w, 1);
       for (int x = 0; x < 32; x++) {
-        int p = src.getPixel((2 * x + 1) * src.getWidth() / 64, (2 * y + 1) * src.getHeight() / 64);
+        int p = row[(2 * x + 1) * w / 64];
         int r = p >> 16 & 255, g = p >> 8 & 255, b = p & 255;
         if (g > 125 && r >= g - 12 && r - g < 85 && g >= b - 15 && g - b < 85) paper++;
       }
+    }
     return paper / 1024f;
   }
 

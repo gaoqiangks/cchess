@@ -13,10 +13,12 @@ final class PhotoPlanes {
     BitSet colours = new BitSet(32768);
     int w = image.getWidth(), h = image.getHeight(), flat = 0;
     if (w < 120 || h < 120) return false;
-    for (int y = 0; y < 48; y++)
+    int[] rows = new int[w * 2];
+    for (int y = 0; y < 48; y++) {
+      image.getPixels(rows, 0, w, 0, y * (h - 3) / 47, w, 2);
       for (int x = 0; x < 48; x++) {
-        int ix = x * (w - 3) / 47, iy = y * (h - 3) / 47, p = image.getPixel(ix, iy);
-        int q = image.getPixel(ix + 1, iy), r = image.getPixel(ix, iy + 1);
+        int ix = x * (w - 3) / 47, p = rows[ix];
+        int q = rows[ix + 1], r = rows[w + ix];
         colours.set(((p >> 19 & 31) << 10) | ((p >> 11 & 31) << 5) | (p >> 3 & 31));
         int delta = 0;
         for (int shift = 0; shift <= 16; shift += 8)
@@ -28,6 +30,7 @@ final class PhotoPlanes {
                       Math.abs((p >> shift & 255) - (r >> shift & 255))));
         if (delta <= 2) flat++;
       }
+    }
     return colours.cardinality() >= 180 && flat < 48 * 48 * .91;
   }
 

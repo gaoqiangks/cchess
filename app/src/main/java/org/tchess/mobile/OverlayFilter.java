@@ -9,6 +9,14 @@ import java.util.BitSet;
  * detector.
  */
 final class OverlayFilter {
+  private static final float[] BUTTON_COS = new float[16], BUTTON_SIN = new float[16];
+  static {
+    for (int k = 0; k < BUTTON_COS.length; k++) {
+      double angle = k * Math.PI / 8;
+      BUTTON_COS[k] = (float) Math.cos(angle);
+      BUTTON_SIN[k] = (float) Math.sin(angle);
+    }
+  }
   private static final double[][] DIRECTIONS = {
     {1, 0},
     {0, 1},
@@ -117,11 +125,19 @@ final class OverlayFilter {
     return d <= 1 || d == 11;
   }
 
+  record Pixels(int width, int height, int[] rgb) {
+    Pixels(Bitmap bitmap) {
+      this(bitmap.getWidth(), bitmap.getHeight(), new int[bitmap.getWidth() * bitmap.getHeight()]);
+      bitmap.getPixels(rgb, 0, width, 0, 0, width, height);
+    }
+
+    int get(int x, int y) { return rgb[y * width + x]; }
+  }
+
   // Stacked light buttons on a dark board can cover real men as well as empty intersections.
-  static BitSet socialButtons(Bitmap bitmap, Detector.Box grid) {
-    int w = bitmap.getWidth(), h = bitmap.getHeight();
-    int[] rgb = new int[w * h];
-    bitmap.getPixels(rgb, 0, w, 0, 0, w, h);
+  static BitSet socialButtons(Pixels board, Detector.Box grid) {
+    int w = board.width, h = board.height;
+    int[] rgb = board.rgb;
     float sx = grid.w / 8, sy = grid.h / 9, left = grid.cx - grid.w / 2, top = grid.cy - grid.h / 2;
     BitSet all = new BitSet(90);
     int light = 0;
@@ -137,9 +153,8 @@ final class OverlayFilter {
           for (int dy = -1; dy <= 1 && !found; dy++) {
             float cx = left + (file + .25f * dx) * sx, cy = top + (rank + .32f * dy) * sy;
             int inner = 0, ring = 0;
-            for (int k = 0; k < 16; k++) {
-              double a = k * Math.PI / 8;
-              float x = sx * (float) Math.cos(a), y = sy * (float) Math.sin(a);
+            for (int k = 0; k < BUTTON_COS.length; k++) {
+              float x = sx * BUTTON_COS[k], y = sy * BUTTON_SIN[k];
               if (white(rgb, w, h, cx + .08f * x, cy + .08f * y)) inner++;
               if (white(rgb, w, h, cx + .17f * x, cy + .17f * y)) inner++;
               if (white(rgb, w, h, cx + .24f * x, cy + .24f * y)) inner++;
@@ -156,16 +171,16 @@ final class OverlayFilter {
   }
 
   // Video controls often have a small, isolated white count immediately under the icon.
-  static boolean hasCountBelow(Bitmap bitmap, Detector.Box icon, Detector.Box grid) {
+  static boolean hasCountBelow(Pixels board, Detector.Box icon, Detector.Box grid) {
     float sx = grid.w / 8, sy = grid.h / 9;
     int left = Math.round(icon.cx - .34f * sx), right = Math.round(icon.cx + .34f * sx);
     int top = Math.round(icon.cy + .53f * sy), bottom = Math.round(icon.cy + 1.08f * sy);
-    if (left < 0 || right >= bitmap.getWidth() || top < 0 || bottom >= bitmap.getHeight())
+    if (left < 0 || right >= board.width || top < 0 || bottom >= board.height)
       return false;
     int minX = right, maxX = left, minY = bottom, maxY = top, count = 0;
     for (int y = top; y <= bottom; y++)
       for (int x = left; x <= right; x++)
-        if (white(bitmap.getPixel(x, y))) {
+        if (white(board.get(x, y))) {
           minX = Math.min(minX, x);
           maxX = Math.max(maxX, x);
           minY = Math.min(minY, y);

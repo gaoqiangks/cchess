@@ -13,7 +13,15 @@ final class Detector implements AutoCloseable {
   static final String LABELS = "nbakrcpRNAKBCP0";
   private static final float KNIGHT_EVIDENCE = .24f;
   private final OrtEnvironment env;
-  private final OrtSession session;
+  private OrtSession session;
+  private FloatBuffer detectorInput;
+  private int[] detectorPixels;
+  private float[] channelValues;
+  private static final float[] RGB_UNIT = new float[256];
+
+  static {
+    for (int i = 0; i < RGB_UNIT.length; i++) RGB_UNIT[i] = i / 255f;
+  }
   private final Context context;
   private final int threads;
   private RotatedPieces rotatedPieces;
@@ -29,17 +37,11 @@ final class Detector implements AutoCloseable {
   Detector(Context ctx, int intraOpThreads) throws Exception {
     context = ctx.getApplicationContext();
     threads = intraOpThreads;
-    File model = new File(ctx.getFilesDir(), "yolov11-v2.onnx");
-    unpack(ctx, "model/yolov11.onnx", model);
     env = OrtEnvironment.getEnvironment();
     printedDiagrams = new PrintedDiagrams(context, env, threads);
     photographed = new PhotographReader(context, env, threads);
     photoRecovery = new PhotoBoardRecovery(context, env, threads);
     rakuPhotograph = hasRakuPhotoWeights() ? new RakuXqPhotoReader(context, env, threads) : null;
-    try (OrtSession.SessionOptions opts = new OrtSession.SessionOptions()) {
-      opts.setIntraOpNumThreads(intraOpThreads);
-      session = env.createSession(model.getPath(), opts);
-    }
   }
 
   private boolean hasRakuPhotoWeights() {
@@ -97,7 +99,22 @@ final class Detector implements AutoCloseable {
   }
 
   // The returned coordinates always refer to the original bitmap, including for detail crops.
-  private List<Box> detect(Bitmap image, Rect source) throws Exception {
+  private synchronized List<Box> detect(Bitmap image, Rect source) throws Exception {
+    int n = SIZE * SIZE;
+    if (session == null) {
+      File model = new File(context.getFilesDir(), "yolov11-v2.onnx");
+      unpack(context, "model/yolov11.onnx", model);
+      try (OrtSession.SessionOptions opts = new OrtSession.SessionOptions()) {
+        opts.setIntraOpNumThreads(threads);
+        session = env.createSession(model.getPath(), opts);
+      }
+    }
+    if (detectorInput == null) {
+      detectorPixels = new int[n];
+      channelValues = new float[n];
+      detectorInput = ByteBuffer.allocateDirect(3 * n * Float.BYTES)
+          .order(ByteOrder.nativeOrder()).asFloatBuffer();
+    }
     Bitmap square = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
     Canvas c = new Canvas(square);
     float scale = Math.min((float) SIZE / source.width(), (float) SIZE / source.height());
@@ -107,18 +124,16 @@ final class Detector implements AutoCloseable {
     c.drawColor(0xff727272);
     c.drawBitmap(
         image, source, new Rect(dx, dy, dx + w, dy + h), new Paint(Paint.FILTER_BITMAP_FLAG));
-    int n = SIZE * SIZE;
-    int[] pixels = new int[n];
-    square.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE);
+    square.getPixels(detectorPixels, 0, SIZE, 0, 0, SIZE, SIZE);
     square.recycle();
-    FloatBuffer f =
-        ByteBuffer.allocateDirect(3 * n * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+    detectorInput.clear();
     for (int channel = 0; channel < 3; channel++) {
       int shift = (2 - channel) * 8;
-      for (int pixel : pixels) f.put(((pixel >> shift) & 255) / 255f);
+      for (int i = 0; i < n; i++) channelValues[i] = RGB_UNIT[(detectorPixels[i] >> shift) & 255];
+      detectorInput.put(channelValues);
     }
-    f.rewind();
-    try (OnnxTensor input = OnnxTensor.createTensor(env, f, new long[] {1, 3, SIZE, SIZE});
+    detectorInput.rewind();
+    try (OnnxTensor input = OnnxTensor.createTensor(env, detectorInput, new long[] {1, 3, SIZE, SIZE});
         OrtSession.Result result =
             session.run(
                 Collections.singletonMap(session.getInputNames().iterator().next(), input))) {
@@ -283,9 +298,11 @@ final class Detector implements AutoCloseable {
     if (w < 120 || h < 120) return false;
     int[] bins = new int[32768];
     int distinct = 0, redInk = 0;
+    int[] row = new int[w];
     for (int y = 0; y < side; y++) {
+      image.getPixels(row, 0, w, 0, y * (h - 3) / (side - 1), w, 1);
       for (int x = 0; x < side; x++) {
-        int pixel = image.getPixel(x * (w - 3) / (side - 1), y * (h - 3) / (side - 1));
+        int pixel = row[x * (w - 3) / (side - 1)];
         int r = pixel >> 16 & 255, g = pixel >> 8 & 255, b = pixel & 255;
         int bin = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
         if (++bins[bin] == 1) distinct++;
@@ -1207,14 +1224,15 @@ final class Detector implements AutoCloseable {
     int black = faceColour(at, colours, false), red = faceColour(at, colours, true), removed = 0;
     if (black < 0 && red < 0) return 0;
     boolean darkFaces = red >= 0 && black >= 0 && lum(red) < 170 && lum(black) < 170;
-    BitSet controls = OverlayFilter.socialButtons(board, grid);
+    OverlayFilter.Pixels pixels = new OverlayFilter.Pixels(board);
+    BitSet controls = OverlayFilter.socialButtons(pixels, grid);
     if (darkFaces) review.or(controls);
     for (int i = 0; i < 90; i++)
       if (at[i] != null) {
         boolean isRed = Character.isUpperCase(at[i].piece);
         int own = isRed ? red : black, other = isRed ? black : red;
         boolean captioned =
-            !darkFaces && controls.get(i) && OverlayFilter.hasCountBelow(board, at[i], grid);
+            !darkFaces && controls.get(i) && OverlayFilter.hasCountBelow(pixels, at[i], grid);
         if (captioned) review.set(i);
         boolean wrongFace = own >= 0 && colourDistance(colours[i], own) > 134;
         if (controls.get(i) && darkFaces
@@ -1224,7 +1242,7 @@ final class Detector implements AutoCloseable {
           removed++;
         }
       }
-    return removed;
+    return removed - OverlayGlyphs.recover(pixels, grid, at, cells, controls, review);
   }
 
   private static int faceColour(Box[] at, int[] colours, boolean red) {
@@ -1314,7 +1332,7 @@ final class Detector implements AutoCloseable {
         if (rotatedPieces != null) rotatedPieces.close();
       }
     } finally {
-      session.close();
+      if (session != null) session.close();
     }
   }
 }
