@@ -37,6 +37,24 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     return activity;
   }
 
+  private void recreateActivity() throws Exception {
+    android.app.Instrumentation.ActivityMonitor monitor =
+        getInstrumentation().addMonitor(MainActivity.class.getName(), null, false);
+    try {
+      ui(
+          () -> {
+            a.recreate();
+            return null;
+          });
+      MainActivity restored =
+          (MainActivity) getInstrumentation().waitForMonitorWithTimeout(monitor, 6000);
+      assertNotNull(restored);
+      a = restored;
+    } finally {
+      getInstrumentation().removeMonitor(monitor);
+    }
+  }
+
   private void waitFor(Callable<Boolean> c) throws Exception {
     long end = SystemClock.elapsedRealtime() + 15000;
     while (SystemClock.elapsedRealtime() < end) {
@@ -339,22 +357,8 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
           assertEquals(blackAtBottom, (boolean) ui(() -> a.board.flipped));
           assertEquals(Position.START.replace(" w ", " b "), ui(() -> a.board.position.fen()));
           if (blackAtBottom && accept) {
-            android.app.Instrumentation.ActivityMonitor monitor =
-                getInstrumentation().addMonitor(MainActivity.class.getName(), null, false);
-            try {
-              ui(
-                  () -> {
-                    a.recreate();
-                    return true;
-                  });
-              MainActivity restored =
-                  (MainActivity) getInstrumentation().waitForMonitorWithTimeout(monitor, 6000);
-              assertNotNull(restored);
-              a = restored;
-              waitFor(() -> a.editing && a.board.flipped);
-            } finally {
-              getInstrumentation().removeMonitor(monitor);
-            }
+            recreateActivity();
+            waitFor(() -> a.editing && a.board.flipped);
           }
           click(accept ? "完成" : "取消");
           waitFor(() -> !a.editing);
@@ -635,22 +639,34 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     waitForAnalysis(false);
     assertEquals("h2e2", ui(() -> a.game.history()));
     click("摆子");
-    assertFalse(ui(() -> a.analysis || a.prefs.flag("continuousAnalysis", true)));
+    assertFalse(ui(() -> a.analysis));
     click("取消");
     assertFalse(ui(() -> a.analysis));
     assertTrue(ui(() -> a.board.hints.isEmpty()));
     click("开始或停止持续分析");
     waitForAnalysis(false);
+    recreateActivity();
+    waitForAnalysis(false);
+    assertEquals("h2e2", ui(() -> a.game.history()));
+    SharedPreferences preferences = a.prefs.data;
     ui(
         () -> {
           a.finish();
           return true;
         });
     getInstrumentation().waitForIdleSync();
-    a = launch(new Intent(Intent.ACTION_MAIN));
-    assertTrue("重新打开后应继续分析", ui(() -> a.analysis));
+    // An earlier release stored this switch in the user's persistent preferences.
+    assertTrue(preferences.edit().putBoolean("continuousAnalysis", true).commit());
+    try {
+      a = launch(new Intent(Intent.ACTION_MAIN));
+      assertFalse("重新打开后应关闭持续分析", ui(() -> a.analysis));
+      assertTrue(ui(() -> a.board.hints.isEmpty()));
+    } finally {
+      preferences.edit().remove("continuousAnalysis").commit();
+    }
     assertEquals("重新打开后应恢复当前棋步", "h2e2", ui(() -> a.game.history()));
     assertEquals("重新打开后应显示分析面板", 1, (int) ui(() -> a.prefs.number("panelTab", 1)));
+    click("开始或停止持续分析");
     waitForAnalysis(false);
     click("开始或停止持续分析");
     click("上一步");

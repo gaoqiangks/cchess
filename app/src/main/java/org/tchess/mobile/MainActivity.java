@@ -107,7 +107,7 @@ public final class MainActivity extends Activity {
     super.onCreate(state);
     ui = new Ui(this);
     prefs = new Preferences(this);
-    analysis = prefs.flag("continuousAnalysis", false);
+    analysis = Boolean.TRUE.equals(getLastNonConfigurationInstance());
     tab = Math.max(0, Math.min(3, prefs.number("panelTab", 1)));
     compact = prefs.flag("compactPanel", false);
     books = new Books(this, prefs);
@@ -835,20 +835,15 @@ public final class MainActivity extends Activity {
   void toggleAnalysis() {
     if (!analysis && !requireEngine()) return;
     pausePlay();
-    setAnalysis(!analysis);
+    analysis = !analysis;
     paused = !analysis;
     switchTab(1);
     refreshSearch();
     if (analysis && prefs.engine().needsWeights(this)) menus.weightsHelp();
   }
 
-  private void setAnalysis(boolean enabled) {
-    analysis = enabled;
-    prefs.set("continuousAnalysis", enabled);
-  }
-
   void stopEngineAndPlayback() {
-    setAnalysis(false);
+    analysis = false;
     pausePlay();
     refreshSearch();
   }
@@ -1296,7 +1291,7 @@ public final class MainActivity extends Activity {
   }
 
   void editCurrentPosition() {
-    if (analysis) setAnalysis(false);
+    analysis = false;
     enterEditor(game.pos().cells, game.pos().red);
   }
 
@@ -1663,6 +1658,12 @@ public final class MainActivity extends Activity {
   }
 
   @Override
+  public Object onRetainNonConfigurationInstance() {
+    // Keep analysis during a configuration change within the current app session.
+    return analysis;
+  }
+
+  @Override
   protected void onSaveInstanceState(Bundle b) {
     super.onSaveInstanceState(b);
     files.state(b);
@@ -1682,7 +1683,10 @@ public final class MainActivity extends Activity {
   public void onBackPressed() {
     if (editing) cancelEditor();
     else if (parentGame != null) exitStudy();
-    else super.onBackPressed();
+    else {
+      if (analysis) stopEngineAndPlayback();
+      super.onBackPressed();
+    }
   }
 
   @Override
