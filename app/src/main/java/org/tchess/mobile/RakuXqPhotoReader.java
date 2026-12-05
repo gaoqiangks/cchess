@@ -54,6 +54,8 @@ final class RakuXqPhotoReader implements AutoCloseable {
     final boolean accepted;
     final boolean partial;
     final float boardConfidence;
+    final BitSet unobserved = new BitSet(CELLS);
+    final BitSet matchingGlyphs = new BitSet(CELLS);
 
     Result(char[][] board, BitSet review, boolean imageFlipped, boolean accepted,
         boolean partial, float boardConfidence) {
@@ -66,9 +68,22 @@ final class RakuXqPhotoReader implements AutoCloseable {
     }
   }
 
-  private record Photo(int width, int height, int[] pixels) {
+  private record Photo(int width, int height, int[] pixels, int start, int xStep, int yStep) {
+    Photo(int width, int height, int[] pixels) {
+      this(width, height, pixels, 0, 1, width);
+    }
+
+    Photo rotate(int quarterTurns) {
+      return switch (quarterTurns) {
+        case 0 -> this;
+        case 1 -> new Photo(height, width, pixels, (height - 1) * width, -width, 1);
+        case 2 -> new Photo(width, height, pixels, pixels.length - 1, -1, -width);
+        default -> throw new IllegalArgumentException("Unsupported photograph rotation");
+      };
+    }
+
     int pixel(int x, int y) {
-      return x >= 0 && x < width && y >= 0 && y < height ? pixels[y * width + x] : 0;
+      return x >= 0 && x < width && y >= 0 && y < height ? pixels[start + x * xStep + y * yStep] : 0;
     }
   }
 
@@ -76,7 +91,8 @@ final class RakuXqPhotoReader implements AutoCloseable {
 
   private record Candidate(
       float[] corners, char[] symbols, float[] confidence, boolean[] visible, BitSet refined,
-      int penalty, int warningCount, float minimumOccupied, double meanOccupied, int unknown) {
+      int penalty, int warningCount, float minimumOccupied, double meanOccupied, int unknown,
+      boolean lightCounters) {
     boolean betterThan(Candidate other) {
       if (penalty != other.penalty) return penalty < other.penalty;
       if (warningCount != other.warningCount) return warningCount < other.warningCount;
@@ -99,9 +115,17 @@ final class RakuXqPhotoReader implements AutoCloseable {
   }
 
   synchronized Result read(Bitmap bitmap) throws IOException, OrtException {
+    return read(bitmap, 0, false);
+  }
+
+  synchronized Result readPhotograph(Bitmap bitmap, int quarterTurns) throws IOException, OrtException {
+    return read(bitmap, quarterTurns, true);
+  }
+
+  private Result read(Bitmap bitmap, int quarterTurns, boolean photograph) throws IOException, OrtException {
     if (pose == null) pose = open("rakuxq-pose.onnx");
     if (layout == null) layout = open("rakuxq-layout.onnx");
-    Photo image = modelPixels(bitmap);
+    Photo image = modelPixels(bitmap).rotate(quarterTurns);
     int width = image.width, height = image.height;
 
     Pose bestPose = locate(image, 1.25);
@@ -138,7 +162,47 @@ final class RakuXqPhotoReader implements AutoCloseable {
     }
     boolean trustedRecovery = recovery && zeroWarnings == 1 && selected.penalty == 0
         && confidence >= .30f && selected.minimumOccupied >= .45f && selected.meanOccupied >= .85;
-    return resolve(selected, confidence, trustedRecovery);
+    Result result = resolve(selected, confidence, trustedRecovery);
+    if (photograph && selected.lightCounters && !result.partial && confidence >= .45f
+        && selected.penalty == 0) compareCounterFaces(image, selected, result);
+    return result;
+  }
+
+  private static void compareCounterFaces(Photo photo, Candidate candidate, Result result) {
+    Matrix back = new Matrix();
+    float[] target = {80, 80, 720, 80, 80, 800, 720, 800};
+    if (!back.setPolyToPoly(target, 0, candidate.corners, 0, 4)) return;
+    char[] proposal = candidate.symbols.clone();
+    BitSet changed = PhotoGlyphConsensus.correct(warp(photo, back, 800, 880), 800, 880, proposal);
+    if (changed.isEmpty() || validation(proposal)[0] > candidate.penalty) return;
+    for (int i = changed.nextSetBit(0); i >= 0; i = changed.nextSetBit(i + 1)) {
+      int dest = result.imageFlipped ? CELLS - 1 - i : i;
+      result.board[dest / FILES][dest % FILES] = proposal[i];
+      result.review.set(dest);
+      result.matchingGlyphs.set(dest);
+    }
+  }
+
+  private static boolean lightCounters(int[] warped, char[] symbols) {
+    int palePawns = 0, paleOthers = 0;
+    for (int i = 0; i < CELLS; i++) {
+      if (!Character.isUpperCase(symbols[i])) continue;
+      int cx = Math.round(50 + i % FILES * 43.75f), cy = Math.round(50 + i / FILES * (400f / 9));
+      int pale = 0, ink = 0;
+      for (int dy = -12; dy <= 12; dy += 3) for (int dx = -12; dx <= 12; dx += 3) {
+        int pixel = warped[(cy + dy) * WARP_WIDTH + cx + dx];
+        int r = pixel >> 16 & 255, g = pixel >> 8 & 255, b = pixel & 255;
+        int low = Math.min(r, Math.min(g, b)), high = Math.max(r, Math.max(g, b));
+        if (low >= 96 && high - low <= 55) pale++;
+        if (r - g > 11 && (r - g) - .75f * (g - b) > 14) ink++;
+      }
+      if (pale >= 10 && ink >= 3) {
+        if (symbols[i] == 'P') palePawns++;
+        else paleOthers++;
+        if (palePawns >= 2 && paleOthers != 0) return true;
+      }
+    }
+    return false;
   }
 
   private static Photo modelPixels(Bitmap bitmap) {
@@ -232,21 +296,7 @@ final class RakuXqPhotoReader implements AutoCloseable {
   private Candidate classify(Photo photo, float[] corners) throws IOException, OrtException {
     Matrix back = new Matrix();
     if (!back.setPolyToPoly(DESTINATION, 0, corners, 0, 4)) return null;
-    float[] inverse = new float[9];
-    back.getValues(inverse);
-    int[] warped = new int[WARP_WIDTH * WARP_HEIGHT];
-    for (int y = 0; y < WARP_HEIGHT; y++) {
-      double xBase = (double) inverse[1] * y + inverse[2];
-      double yBase = (double) inverse[4] * y + inverse[5];
-      double zBase = (double) inverse[7] * y + inverse[8];
-      for (int x = 0; x < WARP_WIDTH; x++) {
-        double z = inverse[6] * (double) x + zBase;
-        if (z == 0) continue;
-        double sourceX = (inverse[0] * (double) x + xBase) / z;
-        double sourceY = (inverse[3] * (double) x + yBase) / z;
-        warped[y * WARP_WIDTH + x] = sample(photo, sourceX, sourceY, 5);
-      }
-    }
+    int[] warped = warp(photo, back, WARP_WIDTH, WARP_HEIGHT);
 
     Photo rectified = new Photo(WARP_WIDTH, WARP_HEIGHT, warped);
     int[] resized = new int[LAYOUT_WIDTH * LAYOUT_HEIGHT];
@@ -296,7 +346,26 @@ final class RakuXqPhotoReader implements AutoCloseable {
     }
     int[] warnings = validation(symbols);
     return new Candidate(corners, symbols, effective, visible, refined, warnings[0], warnings[1],
-        minimum, occupied == 0 ? 1 : sum / occupied, unknown);
+        minimum, occupied == 0 ? 1 : sum / occupied, unknown, lightCounters(warped, symbols));
+  }
+
+  private static int[] warp(Photo photo, Matrix back, int width, int height) {
+    float[] inverse = new float[9];
+    back.getValues(inverse);
+    int[] warped = new int[width * height];
+    for (int y = 0; y < height; y++) {
+      double xBase = (double) inverse[1] * y + inverse[2];
+      double yBase = (double) inverse[4] * y + inverse[5];
+      double zBase = (double) inverse[7] * y + inverse[8];
+      for (int x = 0; x < width; x++) {
+        double z = inverse[6] * (double) x + zBase;
+        if (z == 0) continue;
+        double sourceX = (inverse[0] * (double) x + xBase) / z;
+        double sourceY = (inverse[3] * (double) x + yBase) / z;
+        warped[y * width + x] = sample(photo, sourceX, sourceY, 5);
+      }
+    }
+    return warped;
   }
 
   private static int sample(Photo photo, double x, double y, int bits) {
@@ -558,7 +627,12 @@ final class RakuXqPhotoReader implements AutoCloseable {
       if (!candidate.visible[i] || candidate.symbols[i] == 'x' || candidate.refined.get(i)
           || candidate.confidence[i] < threshold) review.set(output);
     }
-    return new Result(board, review, flipped, accepted, partial, boardConfidence);
+    Result result = new Result(board, review, flipped, accepted, partial, boardConfidence);
+    for (int i = 0; i < CELLS; i++) {
+      if (!candidate.visible[i] || candidate.symbols[i] == 'x')
+        result.unobserved.set(flipped ? CELLS - 1 - i : i);
+    }
+    return result;
   }
 
   @Override

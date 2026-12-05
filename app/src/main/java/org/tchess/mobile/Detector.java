@@ -223,9 +223,14 @@ final class Detector implements AutoCloseable {
 
   Recognition readForEditor(Bitmap image) throws Exception {
     Recognition recovered = photoRecovery.read(image);
-    if (recovered != null) return recovered;
+    if (recovered != null)
+      return recovered.partial ? completePhotograph(image, recovered) : recovered;
     Recognition printed = printedDiagrams.read(image);
-    if (printed != null) return crossCheckDigitalDiagram(image, printed);
+    if (printed != null) {
+      if (!printed.playable() && !digitalPalette(image) && PhotoPlanes.textured(image))
+        return completePhotograph(image, printed);
+      return crossCheckDigitalDiagram(image, printed);
+    }
     List<Box> full = detect(image);
     IllegalArgumentException missing = null;
     Recognition initial = null;
@@ -236,7 +241,11 @@ final class Detector implements AutoCloseable {
     }
     if (initial != null) {
       initial = crossCheckDigitalDiagram(image, initial);
-      if (initial.legalTurns != 0) return initial;
+      if (initial.legalTurns != 0) {
+        if (initial.alternative == null && !digitalPalette(image) && PhotoPlanes.textured(image))
+          return completePhotograph(image, initial);
+        return initial;
+      }
     }
     if (missing != null && missing.getMessage() != null && missing.getMessage().contains("多个棋盘"))
       throw missing;
@@ -332,18 +341,124 @@ final class Detector implements AutoCloseable {
   }
 
   private Recognition completePhotograph(Bitmap image, Recognition previous) {
-    if (rakuPhotograph == null
-        || previous != null && (previous.playable() || previous.alternative != null)) return previous;
+    if (rakuPhotograph == null || previous != null && previous.alternative != null) return previous;
     try {
-      RakuXqPhotoReader.Result detected = rakuPhotograph.read(image);
-      if (detected != null && detected.accepted && !detected.partial) {
+      RakuXqPhotoReader.Result detected = rakuPhotograph.readPhotograph(image, 0);
+      if (detected == null) return previous;
+      RakuXqPhotoReader.Result second = null;
+      if (previous != null && !previous.partial && detected.boardConfidence >= .45f) {
+        boolean aligned = sharedPhotographGrid(previous.board, detected.board);
+        boolean needsSecondView = !aligned && !detected.partial;
+        for (int i = 0; i < 90; i++) {
+          if (!detected.partial && detected.review.get(i) && !detected.matchingGlyphs.get(i)
+              && previous.board[i / 9][i % 9] != detected.board[i / 9][i % 9]) needsSecondView = true;
+        }
+        if (needsSecondView) second = rakuPhotograph.readPhotograph(image, 2);
+        Recognition merged = mergePhotograph(previous, detected, second, aligned);
+        if (merged != null) return merged;
+      }
+      if (previous != null && previous.playable()) return previous;
+      if (detected.accepted && !detected.partial && (previous == null || !previous.partial)) {
         Recognition result = new Recognition(detected.board, detected.review, detected.imageFlipped);
         if (result.playable()) return result;
+      }
+      if (detected.boardConfidence >= .40f) {
+        if (second == null) second = rakuPhotograph.readPhotograph(image, 2);
+        Recognition verified = confirmedPhotoDraft(previous, detected, second);
+        if (verified != null) return verified;
+        // A quarter-turn changes the inferred corners and the orientation of each
+        // character. Try it only to resolve a local disagreement on a failed import.
+        if (!detected.partial && second != null && !second.partial && second.boardConfidence >= .45f) {
+          int differences = 0;
+          for (int i = 0; i < 90; i++) {
+            if (detected.board[i / 9][i % 9] != second.board[i / 9][i % 9]) differences++;
+          }
+          if (differences > 0 && differences <= 2) {
+            RakuXqPhotoReader.Result sideways = rakuPhotograph.readPhotograph(image, 1);
+            verified = confirmedPhotoDraft(previous, detected, sideways);
+            if (verified != null) return verified;
+          }
+        }
       }
     } catch (Exception e) {
       android.util.Log.w("TChessRecognition", "RakuXQ photo fallback failed", e);
     }
     return previous;
+  }
+
+  static Recognition confirmedPhotoDraft(Recognition previous, RakuXqPhotoReader.Result first,
+      RakuXqPhotoReader.Result second) {
+    if (second == null || second.boardConfidence < .40f
+        || !oppositePalaces(first.board) || !oppositePalaces(second.board)) return null;
+    if (!first.partial && !second.partial) return mergePhotograph(previous, first, second, false);
+    // A previously incomplete photo recovery may contain hand-verified visible
+    // intersections. Only replace it with a completely observed, verified layout.
+    if (previous != null && previous.partial) return null;
+    char[][] cells = Position.empty();
+    BitSet uncertain = new BitSet(90);
+    int matchedPieces = 0;
+    for (int i = 0; i < 90; i++) {
+      int row = i / 9, file = i % 9;
+      char a = first.board[row][file], b = second.board[row][file];
+      if (first.unobserved.get(i) || second.unobserved.get(i)) {
+        uncertain.set(i);
+        continue;
+      }
+      if (a != b) return null;
+      cells[row][file] = a;
+      if (a != ' ') matchedPieces++;
+      if (first.review.get(i) && second.review.get(i)) uncertain.set(i);
+    }
+    if (matchedPieces < 6 || uncertain.cardinality() > 18 || !oppositePalaces(cells)) return null;
+    Recognition partial = new Recognition(cells, uncertain, first.imageFlipped);
+    partial.partial = true;
+    return partial;
+  }
+
+  // A missed rank of pieces can still make a legal board. Compare occupied
+  // intersections to verify that the box detector and the pose model used the same grid.
+  private static boolean sharedPhotographGrid(char[][] first, char[][] second) {
+    int shared = 0, firstCount = 0, secondCount = 0;
+    for (int i = 0; i < 90; i++) {
+      char a = first[i / 9][i % 9], b = second[i / 9][i % 9];
+      if (a != ' ') firstCount++;
+      if (b != ' ') secondCount++;
+      if (a != ' ' && a == b) shared++;
+    }
+    return shared >= 5 && 2 * shared >= Math.min(firstCount, secondCount);
+  }
+
+  static Recognition mergePhotograph(Recognition previous, RakuXqPhotoReader.Result first,
+      RakuXqPhotoReader.Result second, boolean aligned) {
+    boolean twoViews = second != null && !first.partial && !second.partial
+        && second.boardConfidence >= .45f;
+    if (!aligned) {
+      // The older detector may have locked on to people or writing beside the board.
+      // Require the two independent poses to yield the same complete physical position.
+      if (!twoViews || !Arrays.deepEquals(first.board, second.board)) return null;
+      BitSet uncertain = (BitSet) first.review.clone();
+      uncertain.and(second.review);
+      if (uncertain.cardinality() > 2 || !oppositePalaces(first.board)) return null;
+      Recognition independent = new Recognition(first.board, uncertain, first.imageFlipped);
+      return independent.playable() ? independent : null;
+    }
+    char[][] cells = Position.copy(previous.board);
+    BitSet review = (BitSet) previous.review.clone();
+    boolean changed = false;
+    for (int i = 0; i < 90; i++) {
+      int row = i / 9, file = i % 9;
+      char value = first.board[row][file];
+      if (cells[row][file] == value) continue;
+      if (first.review.get(i) && !first.matchingGlyphs.get(i)
+          && !(twoViews && !second.review.get(i) && second.board[row][file] == value))
+        continue;
+      cells[row][file] = value;
+      review.set(i);
+      changed = true;
+    }
+    if (!changed) return null;
+    Recognition corrected = new Recognition(cells, review, previous.imageFlipped);
+    return corrected.playable() ? corrected : null;
   }
 
   private static boolean oppositePalaces(char[][] p) {
