@@ -3,8 +3,11 @@ package org.tchess.mobile;
 import android.app.*;
 import android.content.*;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.net.Uri;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.View;
 import android.widget.*;
 import com.sojourners.chess.model.ManualRecord;
@@ -736,7 +739,8 @@ final class Menus {
   private void colors() {
     Ui.Form f = ui.new Form("箭头配色与棋子阴影");
     CheckBox hints = f.check("显示棋步提示箭头", p.flag("hints", true));
-    SeekBar width = arrowWidthControl(f);
+    LinearLayout widthControls = ui.col();
+    f.content.addView(widthControls);
     EditText depth = f.number("每方提示几招（1–" + Preferences.MAX_HINT_MOVES_PER_SIDE + "）", p.hintMovesPerSide());
     depth.setContentDescription("每方提示几招");
     f.caption("红黑各自从 1 编号。设为 3 时，每条线路红方最多显示 3 招，黑方也最多显示 3 招。");
@@ -762,6 +766,7 @@ final class Menus {
                 opacity[row].setText("72");
               }));
     }
+    SeekBar width = arrowWidthControl(widthControls, nums, colors[0], inks[0], opacity[0]);
     EditText angle = f.number("阴影角度（度）", p.number("shadowAngle", 45)),
         length = f.number("阴影长度 %", p.number("shadowLength", 10)),
         size = f.number("阴影大小 %", p.number("shadowSize", 95));
@@ -804,29 +809,63 @@ final class Menus {
         });
   }
 
-  private SeekBar arrowWidthControl(Ui.Form form) {
+  private SeekBar arrowWidthControl(LinearLayout controls, CheckBox numbers,
+      EditText arrowColor, EditText numberColor, EditText opacity) {
     SeekBar width = new SeekBar(a);
     width.setMin(Preferences.MIN_ARROW_WIDTH_PERCENT);
     width.setMax(Preferences.MAX_ARROW_WIDTH_PERCENT);
     width.setProgress(p.arrowWidthPercent());
     width.setContentDescription("箭头粗细");
     TextView label = ui.label("箭头粗细  " + width.getProgress() + "%", 16, Ui.INK);
-    View sample = new View(a) {
+    class Sample extends View implements TextWatcher {
       private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+      private int fill = 0xff367869, ink = Color.WHITE, alpha = 72;
+
+      Sample() {
+        super(a);
+        setContentDescription("当前行棋方箭头预览");
+      }
+
+      private int editedColor(EditText field, int previous) {
+        String value = field.getText().toString().trim();
+        return value.matches("#[0-9a-fA-F]{6}") ? Color.parseColor(value) : previous;
+      }
+
+      void refresh() {
+        fill = editedColor(arrowColor, fill);
+        ink = editedColor(numberColor, ink);
+        String value = opacity.getText().toString().trim();
+        if (value.matches("[0-9]{1,3}")) {
+          int percent = Integer.parseInt(value);
+          if (percent <= 100) alpha = percent;
+        }
+        invalidate();
+      }
+
+      @Override public void afterTextChanged(Editable unused) { refresh(); }
+      @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+      @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
 
       @Override
       protected void onDraw(Canvas canvas) {
-        paint.setColor(Ui.GREEN);
+        paint.setColor(fill);
+        paint.setAlpha(alpha * 255 / 100);
         float y = getHeight() / 2f;
         BoardView.drawArrowShape(canvas, paint, ui.d(8), y, getWidth() - ui.d(8), y,
-            getHeight() * 1.3f, width.getProgress());
+            getHeight() * 1.1f, width.getProgress(), numbers.isChecked() ? "3" : "", ink);
       }
-    };
+    }
+    Sample sample = new Sample();
+    sample.refresh();
+    arrowColor.addTextChangedListener(sample);
+    numberColor.addTextChangedListener(sample);
+    opacity.addTextChangedListener(sample);
+    numbers.setOnCheckedChangeListener((button, checked) -> sample.invalidate());
     LinearLayout row = ui.row();
     row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-    row.addView(sample, ui.d(104), ui.d(38));
-    form.content.addView(row);
-    form.content.addView(width);
+    row.addView(sample, ui.d(104), ui.d(44));
+    controls.addView(row);
+    controls.addView(width);
     width.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
       public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
         label.setText("箭头粗细  " + progress + "%");

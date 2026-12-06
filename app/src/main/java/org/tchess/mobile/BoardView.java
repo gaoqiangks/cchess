@@ -279,93 +279,54 @@ final class BoardView extends View {
     arrows.addAll(hints);
     arrows.addAll(branches);
     int widthPercent = prefs.arrowWidthPercent();
-    for (int i = arrows.size() - 1; i >= 0; i--) arrow(c, arrows.get(i), widthPercent);
-    if (!prefs.flag("arrowNumbers", true)) return;
-
-    // Reserve space for the main variation first. Paint its numbers above any crowded paths.
-    List<RectF> badges = new ArrayList<>(arrows.size());
-    Region occupied = new Region(), intersection = new Region();
+    boolean numbered = prefs.flag("arrowNumbers", true);
+    List<ArrowShape> shapes = new ArrayList<>(arrows.size());
+    Region occupied = new Region(), overlap = new Region();
     Rect pixels = new Rect();
-    // A crowded label must still leave each arrow's point visible.
+    RectF edges = new RectF(left - .54f * step, top - .60f * step,
+        left + 8.54f * step, top + 9.60f * step);
     for (MoveArrow move : arrows) {
       float dx = x(move.to) - x(move.from), dy = y(move.to) - y(move.from);
       float length = (float) Math.hypot(dx, dy);
-      float tx = x(move.to) - dx / length * step * TIP_GAP;
-      float ty = y(move.to) - dy / length * step * TIP_GAP;
-      new RectF(tx - .09f * step, ty - .09f * step, tx + .09f * step, ty + .09f * step)
-          .roundOut(pixels);
-      occupied.op(pixels, Region.Op.UNION);
-    }
-    for (MoveArrow move : arrows) {
-      RectF badge = badgeBounds(move, widthPercent, occupied, intersection, pixels);
-      badge.roundOut(pixels);
-      occupied.op(pixels, Region.Op.UNION);
-      badges.add(badge);
-    }
-    for (int i = arrows.size() - 1; i >= 0; i--) {
-      MoveArrow move = arrows.get(i);
-      RectF badge = badges.get(i);
-      float dx = x(move.to) - x(move.from), dy = y(move.to) - y(move.from);
-      float distance = (float) Math.hypot(dx, dy);
-      float back = step * (TIP_GAP + .10f) / distance;
-      p.setColor(arrowColor(move.kind));
-      p.setStrokeWidth(step * .032f);
-      c.drawLine(x(move.to) - dx * back, y(move.to) - dy * back, badge.centerX(), badge.centerY(), p);
-    }
-    for (int i = arrows.size() - 1; i >= 0; i--) {
-      MoveArrow move = arrows.get(i);
-      RectF badge = badges.get(i);
-      float bx = badge.centerX(), by = badge.centerY(), radius = badge.height() / 2;
-      p.setColor(arrowColor(move.kind));
-      c.drawRoundRect(badge, radius, radius, p);
-      text(
-          c,
-          move.label,
-          bx,
-          by,
-          .235f,
-          Color.parseColor(prefs.text("ink" + move.kind, "#FFFFFF")),
-          Typeface.DEFAULT_BOLD);
-    }
-  }
-
-  private static final float TIP_GAP = .22f;
-  // In along-arrow / cross-arrow coordinates. Try either side of the point before retreating.
-  private static final float[][] BADGE_DIRECTIONS = {
-    {0, 1}, {0, -1}, {-.707f, .707f}, {-.707f, -.707f}, {-1, 0},
-    {.707f, .707f}, {.707f, -.707f}, {1, 0}
-  };
-
-  private RectF badgeBounds(
-      MoveArrow move, int widthPercent, Region occupied, Region intersection, Rect pixels) {
-    p.setTypeface(Typeface.DEFAULT_BOLD);
-    p.setTextSize(.235f * step);
-    float h = .166f * step, w = Math.max(h, p.measureText(move.label) / 2 + .065f * step);
-    float dx = x(move.to) - x(move.from), dy = y(move.to) - y(move.from);
-    float length = (float) Math.hypot(dx, dy);
-    float u = dx / length, v = dy / length;
-    float anchorX = x(move.to) - u * (TIP_GAP + .10f) * step;
-    float anchorY = y(move.to) - v * (TIP_GAP + .10f) * step;
-    float clearance = step * (.045f + .13f * widthPercent / 100f);
-    RectF candidate = new RectF(), preferred = new RectF();
-    for (int ring = 0; ring < 6; ring++) {
-      for (float[] direction : BADGE_DIRECTIONS) {
-        float nx = direction[0] * u - direction[1] * v;
-        float ny = direction[0] * v + direction[1] * u;
-        float distance = Math.abs(nx) * w + Math.abs(ny) * h + clearance + ring * .40f * step;
-        float bx = Math.max(left - .50f * step + w,
-            Math.min(left + 8.50f * step - w, anchorX + nx * distance));
-        float by = Math.max(top - .50f * step + h,
-            Math.min(top + 9.50f * step - h, anchorY + ny * distance));
-        candidate.set(bx - w, by - h, bx + w, by + h);
-        if (preferred.isEmpty()) preferred.set(candidate);
-        candidate.roundOut(pixels);
-        if (occupied.quickReject(pixels) || !intersection.op(pixels, occupied, Region.Op.INTERSECT))
-          return candidate;
+      if (length < 1) continue;
+      float u = dx / length, v = dy / length;
+      String label = numbered ? move.label : "";
+      ArrowShape chosen = null;
+      // Parallel moves aimed at the same square can share the square, but need distinct heads.
+      for (float[] offset : HEAD_POSITIONS) {
+        float side = step * offset[0], endGap = step * (.13f + offset[1]);
+        ArrowShape shape = new ArrowShape(p,
+            x(move.from) + u * step * .17f - v * side, y(move.from) + v * step * .17f + u * side,
+            x(move.to) - u * endGap - v * side, y(move.to) - v * endGap + u * side,
+            step, widthPercent, label);
+        if (chosen == null) chosen = shape;
+        if (!numbered) break;
+        shape.inkBounds.roundOut(pixels);
+        pixels.inset(-1, -1);
+        if (edges.contains(shape.headBounds) && (occupied.quickReject(pixels)
+            || !overlap.op(pixels, occupied, Region.Op.INTERSECT))) {
+          chosen = shape;
+          break;
+        }
       }
+      if (numbered) {
+        chosen.inkBounds.roundOut(pixels);
+        pixels.inset(-1, -1);
+        occupied.op(pixels, Region.Op.UNION);
+        chosen.ink = Color.parseColor(prefs.text("ink" + move.kind, "#FFFFFF"));
+      }
+      chosen.fill = arrowColor(move.kind);
+      shapes.add(chosen);
     }
-    return preferred;
+    for (int i = shapes.size() - 1; i >= 0; i--) shapes.get(i).drawFill(c, p);
+    if (numbered)
+      for (int i = shapes.size() - 1; i >= 0; i--) shapes.get(i).drawNumber(c, p);
   }
+
+  private static final float[][] HEAD_POSITIONS = {
+    {0, 0}, {.28f, 0}, {-.28f, 0}, {0, .26f},
+    {.36f, .20f}, {-.36f, .20f}, {.18f, .32f}, {-.18f, .32f}
+  };
 
   private int arrowColor(String kind) {
     int color =
@@ -377,38 +338,89 @@ final class BoardView extends View {
     return (color & 0xffffff) | (alpha << 24);
   }
 
-  private void arrow(Canvas c, MoveArrow move, int widthPercent) {
-    float dx = x(move.to) - x(move.from), dy = y(move.to) - y(move.from);
-    float length = (float) Math.hypot(dx, dy);
-    if (length < 1) return;
-    float u = dx / length, v = dy / length;
-    p.setColor(arrowColor(move.kind));
-    drawArrowShape(c, p, x(move.from) + u * step * .28f, y(move.from) + v * step * .28f,
-        x(move.to) - u * step * TIP_GAP, y(move.to) - v * step * TIP_GAP, step, widthPercent);
+  static void drawArrowShape(Canvas c, Paint paint, float fromX, float fromY, float tipX,
+      float tipY, float step, int widthPercent, String label, int inkColor) {
+    if (Math.hypot(tipX - fromX, tipY - fromY) < 1) return;
+    int fill = paint.getColor();
+    ArrowShape shape = new ArrowShape(paint, fromX, fromY, tipX, tipY, step, widthPercent, label);
+    shape.fill = fill;
+    shape.ink = inkColor;
+    shape.drawFill(c, paint);
+    if (!label.isEmpty()) shape.drawNumber(c, paint);
   }
 
-  static void drawArrowShape(Canvas c, Paint paint, float fromX, float fromY, float tipX,
-      float tipY, float step, int widthPercent) {
-    float dx = tipX - fromX, dy = tipY - fromY;
-    float length = (float) Math.hypot(dx, dy);
-    if (length < 1) return;
-    float scale = widthPercent / 100f;
-    float shaft = step * .0375f * scale, head = step * .13f * scale;
-    float base = length - Math.min(length * .75f, step * .28f * (.7f + .3f * scale));
-    Path outline = new Path();
-    outline.moveTo(0, -shaft);
-    outline.lineTo(base, -shaft);
-    outline.lineTo(base, -head);
-    outline.lineTo(length, 0);
-    outline.lineTo(base, head);
-    outline.lineTo(base, shaft);
-    outline.lineTo(0, shaft);
-    outline.close();
-    c.save();
-    c.translate(fromX, fromY);
-    c.rotate((float) Math.toDegrees(Math.atan2(dy, dx)));
-    c.drawPath(outline, paint);
-    c.restore();
+  private static final class ArrowShape {
+    final Path outline = new Path();
+    final RectF inkBounds = new RectF(), headBounds = new RectF();
+    final String label;
+    int fill, ink;
+    float glyphScale, textX, baseline;
+
+    ArrowShape(Paint paint, float fromX, float fromY, float tipX, float tipY,
+        float step, int widthPercent, String label) {
+      this.label = label;
+      float dx = tipX - fromX, dy = tipY - fromY;
+      float length = (float) Math.hypot(dx, dy), u = dx / length, v = dy / length;
+      float scale = widthPercent / 100f;
+      float extra = .06f * Math.min(4, Math.max(0, label.length() - 1));
+      float shaft = step * .092f * scale;
+      float halfHead = step * (.31f + .12f * (scale - 1) + .6f * extra);
+      float headLength = Math.min(length * .84f, step * (.55f + .10f * (scale - 1) + extra));
+      float bx = tipX - u * headLength, by = tipY - v * headLength;
+      float hx = -v * halfHead, hy = u * halfHead;
+      float sx = -v * shaft, sy = u * shaft;
+      outline.moveTo(fromX + sx, fromY + sy);
+      outline.lineTo(bx + sx, by + sy);
+      outline.lineTo(bx + hx, by + hy);
+      outline.lineTo(tipX, tipY);
+      outline.lineTo(bx - hx, by - hy);
+      outline.lineTo(bx - sx, by - sy);
+      outline.lineTo(fromX - sx, fromY - sy);
+      outline.close();
+      headBounds.set(Math.min(tipX, bx - Math.abs(hx)), Math.min(tipY, by - Math.abs(hy)),
+          Math.max(tipX, bx + Math.abs(hx)), Math.max(tipY, by + Math.abs(hy)));
+      if (label.isEmpty()) return;
+
+      // Fit upright text between the base and both sloping edges, also for diagonal moves.
+      paint.setTypeface(Typeface.DEFAULT_BOLD);
+      paint.setTextSize(100);
+      paint.setTextAlign(Paint.Align.LEFT);
+      Rect glyph = new Rect();
+      paint.getTextBounds(label, 0, label.length(), glyph);
+      float w = glyph.width() * .5f, h = glyph.height() * .5f;
+      float ratio = headLength / halfHead;
+      float rear = Math.abs(u) * w + Math.abs(v) * h;
+      float front = Math.max(
+          Math.abs(u - ratio * v) * w + Math.abs(v + ratio * u) * h,
+          Math.abs(u + ratio * v) * w + Math.abs(v - ratio * u) * h);
+      float pad = Math.min(.027f * step, .08f * headLength);
+      float sidePad = pad * (float) Math.hypot(1, ratio);
+      glyphScale = Math.min(step * .0030f, (headLength - pad - sidePad) / (rear + front));
+      float back = Math.max(front * glyphScale + sidePad,
+          Math.min(.70f * headLength, headLength - rear * glyphScale - pad));
+      float cx = tipX - u * back, cy = tipY - v * back;
+      textX = cx - glyph.exactCenterX() * glyphScale;
+      baseline = cy - glyph.exactCenterY() * glyphScale;
+      inkBounds.set(cx - w * glyphScale, cy - h * glyphScale,
+          cx + w * glyphScale, cy + h * glyphScale);
+    }
+
+    void drawFill(Canvas canvas, Paint paint) {
+      paint.setColor(fill);
+      canvas.drawPath(outline, paint);
+    }
+
+    void drawNumber(Canvas canvas, Paint paint) {
+      paint.setColor(ink);
+      paint.setTypeface(Typeface.DEFAULT_BOLD);
+      paint.setTextAlign(Paint.Align.LEFT);
+      paint.setTextSize(100);
+      canvas.save();
+      canvas.translate(textX, baseline);
+      canvas.scale(glyphScale, glyphScale);
+      canvas.drawText(label, 0, 0, paint);
+      canvas.restore();
+    }
   }
 
   @Override
