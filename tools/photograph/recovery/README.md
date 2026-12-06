@@ -2,7 +2,7 @@
 
 The first network predicts whether a pixel belongs to the board and its continuous file and rank coordinates. The reader fits a homography to those coordinates. It refines the lattice using local appearance matches. Each match compares an 11 × 11 RGB patch with labelled examples of an intersection, including empty and obscured intersections. The ONNX gallery stores quantized local texture, mean colour and a piece/empty/unknown label. Its exemplars have shuffled order and carry no file identifiers or square coordinates.
 
-The camera reader requires at least 55 strong local matches and eight strongly supported pieces before it adopts a reading. It marks unsupported/obscured intersections for review and returns the remaining visible pieces in a draft. Photos with inadequate support continue through the other TCHESS readers.
+The camera reader requires at least 55 strong local matches and eight strongly supported pieces before it adopts a reading. It marks unsupported/obscured intersections for review and returns the remaining visible pieces in a draft. Photos with inadequate support continue through the other cchess readers.
 
 Use Python 3.13, PyTorch, NumPy, OpenCV, Pillow and ONNX. From the repository root, rebuild the local gallery with these commands. Replace the input and output directories with your own paths.
 

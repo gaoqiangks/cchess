@@ -89,7 +89,7 @@ final class Books {
     int ms = prefs.number("cloudTimeout", 2500);
     conn.setConnectTimeout(ms);
     conn.setReadTimeout(ms);
-    conn.setRequestProperty("User-Agent", "TCHESS-Android/0.1");
+    conn.setRequestProperty("User-Agent", "cchess-Android/" + BuildConfig.VERSION_NAME);
     try (InputStream in = conn.getInputStream();
         ByteArrayOutputStream out = new ByteArrayOutputStream()) {
       Records.copy(in, out, 1024 * 1024);

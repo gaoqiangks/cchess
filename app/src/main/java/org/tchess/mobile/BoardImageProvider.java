@@ -50,7 +50,7 @@ public final class BoardImageProvider extends ContentProvider {
     for (String col : cols)
       r.add(
           col.equals(OpenableColumns.DISPLAY_NAME)
-              ? (f.getName().endsWith(".apk") ? "TCHESS本地引擎库.apk" : "棋局.png")
+              ? (f.getName().endsWith(".apk") ? "cchess本地引擎库.apk" : "棋局.png")
               : col.equals(OpenableColumns.SIZE) ? f.length() : null);
     return c;
   }

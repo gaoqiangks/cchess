@@ -159,7 +159,7 @@ final class EnginePacks {
                 .setKeySize(2048)
                 .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA512)
                 .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
-                .setCertificateSubject(new X500Principal("CN=TCHESS Local Engine Library"))
+                .setCertificateSubject(new X500Principal("CN=cchess Local Engine Library"))
                 .setCertificateSerialNumber(BigInteger.ONE)
                 .setCertificateNotAfter(new Date(4102444800000L))
                 .build());

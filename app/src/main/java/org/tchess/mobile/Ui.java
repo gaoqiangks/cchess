@@ -133,7 +133,7 @@ final class Ui {
     LinearLayout content = col();
     content.setBackgroundColor(PAPER);
     LinearLayout heading = bar(content, 69);
-    TextView title = title("TCHESS", 24);
+    TextView title = title(a.getString(R.string.app_name), 24);
     title.setLetterSpacing(.045f);
     title.setPadding(d(12), 0, 0, 0);
     heading.addView(title, new LinearLayout.LayoutParams(0, -1, 1));

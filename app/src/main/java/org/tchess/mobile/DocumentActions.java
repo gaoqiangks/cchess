@@ -34,7 +34,8 @@ final class DocumentActions {
       SAVE_DIRECTORY = 113,
       CHANGE_DIRECTORY = 114,
       BROWSE_SAVE_DIRECTORY = 115;
-  private static final String SAVE_FOLDER = "TCHESS棋谱";
+  private static final String SAVE_FOLDER = "cchess棋谱";
+  private static final String LEGACY_SAVE_FOLDER = "TCHESS棋谱";
   private static final int READ_WRITE =
       Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
   private String packId = "", packFile = "";
@@ -123,7 +124,8 @@ final class DocumentActions {
             .setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
     if (launchAlbum(gallery) || launchAlbum(new Intent(Intent.ACTION_PICK).setType("image/*")))
       return;
-    a.ui.message("选择棋盘照片", "这台设备没有可用的照片选择器。请在手机相册中选中棋盘照片，点分享并选择「TCHESS 象棋」。");
+    a.ui.message("选择棋盘照片", "这台设备没有可用的照片选择器。请在手机相册中选中棋盘照片，点分享并选择「"
+        + a.getString(R.string.app_name) + "」。");
   }
 
   private boolean launchAlbum(Intent request) {
@@ -197,7 +199,7 @@ final class DocumentActions {
               a.prefs.set("saveTree", uri.toString());
               if (kind == BROWSE_SAVE_DIRECTORY)
                 directory(uri, DocumentsContract.getDocumentId(folder));
-              else a.notice("默认存谱目录已设为「" + SAVE_FOLDER + "」");
+              else a.notice("已设置默认存谱目录");
             });
       return;
     }
@@ -250,7 +252,7 @@ final class DocumentActions {
     Ui.Form f = a.ui.new Form("添加安卓象棋引擎");
     EditText label = f.field("引擎名称", name(uri), false);
     Spinner protocol = f.select("通信协议", new String[] {"UCI", "UCCI"}, 0);
-    f.caption("系统安装器会请你确认安装或更新「TCHESS 本地引擎库」。只选择你信任的安卓引擎文件。");
+    f.caption("系统安装器会请你确认安装或更新「cchess 本地引擎库」。只选择你信任的安卓引擎文件。");
     f.show(
         () -> {
           String n = label.getText().toString().trim();
@@ -430,14 +432,22 @@ final class DocumentActions {
     try (Cursor row =
         resolver.query(parent, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
       if (row == null || !row.moveToFirst()) throw new FileNotFoundException();
-      if (SAVE_FOLDER.equals(row.getString(0))) return parent;
+      String name = row.getString(0);
+      if (SAVE_FOLDER.equals(name) || LEGACY_SAVE_FOLDER.equals(name)) return parent;
     } catch (FileNotFoundException | SecurityException e) {
       if (tree.toString().equals(a.prefs.text("saveTree", ""))) a.prefs.set("saveTree", "");
       throw new IOException("保存位置已不可用。请再次选择默认存谱文件夹。", e);
     }
-    for (Entry e : children(tree, id))
-      if (e.dir && SAVE_FOLDER.equals(e.name)) return e.uri;
-      else if (SAVE_FOLDER.equals(e.name)) throw new IOException("所选位置已有同名文件，请选择其他文件夹。");
+    Entry current = null;
+    for (Entry e : children(tree, id)) {
+      // Older versions stored the grant for the parent. Keep using its existing record folder.
+      if (e.dir && LEGACY_SAVE_FOLDER.equals(e.name)) return e.uri;
+      if (SAVE_FOLDER.equals(e.name)) current = e;
+    }
+    if (current != null) {
+      if (current.dir) return current.uri;
+      throw new IOException("所选位置已有同名文件，请选择其他文件夹。");
+    }
     Uri folder =
         DocumentsContract.createDocument(
             resolver, parent, DocumentsContract.Document.MIME_TYPE_DIR, SAVE_FOLDER);
@@ -596,7 +606,7 @@ final class DocumentActions {
             a.session.dirty = a.session.revision != revision;
             a.persistSoon();
           }
-          a.notice(inFolder ? "已存入 " + SAVE_FOLDER + "/" + saved.name : "已导出 " + saved.name);
+          a.notice((inFolder ? "已存入默认目录：" : "已导出 ") + saved.name);
         });
   }
 
