@@ -1224,6 +1224,8 @@ final class Detector implements AutoCloseable {
     int black = faceColour(at, colours, false), red = faceColour(at, colours, true), removed = 0;
     if (black < 0 && red < 0) return 0;
     boolean darkFaces = red >= 0 && black >= 0 && lum(red) < 170 && lum(black) < 170;
+    boolean colouredFaces =
+        red >= 0 && black >= 0 && !OverlayFilter.white(red) && !OverlayFilter.white(black);
     OverlayFilter.Pixels pixels = new OverlayFilter.Pixels(board);
     BitSet controls = OverlayFilter.socialButtons(pixels, grid);
     if (darkFaces) review.or(controls);
@@ -1235,7 +1237,11 @@ final class Detector implements AutoCloseable {
             !darkFaces && controls.get(i) && OverlayFilter.hasCountBelow(pixels, at[i], grid);
         if (captioned) review.set(i);
         boolean wrongFace = own >= 0 && colourDistance(colours[i], own) > 134;
+        boolean whiteButton = captioned && colouredFaces
+            && colourDistance(colours[i], own) > 50 && colourDistance(colours[i], other) > 50
+            && OverlayFilter.solidWhiteFace(pixels, at[i]);
         if (controls.get(i) && darkFaces
+            || whiteButton
             || wrongFace && (captioned || other >= 0 && colourDistance(colours[i], other) > 107)) {
           review.set(i);
           cells[i / 9][i % 9] = ' ';

@@ -412,6 +412,66 @@ public class PortTests extends InstrumentationTestCase {
     }
   }
 
+  public void testCaptionedBubbleOnGoldBoardKeepsCannonWithVisibleInk() {
+    Bitmap bitmap = Bitmap.createBitmap(560, 640, Bitmap.Config.ARGB_8888);
+    try {
+      Canvas canvas = new Canvas(bitmap);
+      canvas.drawColor(0xffddc897);
+      Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+      int step = 56, left = 55, top = 50;
+      Detector.Box grid = new Detector.Box('0', left + 4 * step, top + 4.5f * step,
+          8 * step, 9 * step, 1);
+      Detector.Box[] boxes = new Detector.Box[90];
+      char[][] cells = Position.empty();
+      int cannon = 44, bubble = 80;
+      int[] squares = {4, 20, 22, 26, 54, 60, 85, cannon, bubble};
+      char[] labels = {'k', 'b', 'b', 'p', 'P', 'P', 'K', 'c', 'c'};
+      for (int j = 0; j < squares.length; j++) {
+        int i = squares[j], x = left + i % 9 * step, y = top + i / 9 * step;
+        if (i == bubble) {
+          x -= 10;
+          y -= 12;
+        }
+        cells[i / 9][i % 9] = labels[j];
+        boxes[i] = new Detector.Box(labels[j], x, y, 46, 46, .91f);
+        pen.setColor(Character.isUpperCase(labels[j]) ? 0xffc38a64 : 0xffd8a965);
+        if (i == cannon || i == bubble) pen.setColor(0xfff8f6f0);
+        canvas.drawCircle(x, y, 22, pen);
+        if (i == cannon || i == bubble) {
+          pen.setColor(0xff242322);
+          if (i == cannon) {
+            pen.setTextSize(30);
+            pen.setFakeBoldText(true);
+            canvas.drawText("砲", x - 15, y + 10, pen);
+            pen.setFakeBoldText(false);
+          } else {
+            for (int k = -1; k <= 1; k++) canvas.drawCircle(x + 9 * k, y, 2.5f, pen);
+          }
+          pen.setColor(0xfffafafa);
+          pen.setTextSize(15);
+          canvas.drawText("6", x - 4, y + 48, pen);
+        }
+      }
+      // The separate like button establishes the vertical toolbar independently of
+      // the cannon's dark lettering. The detector assigned no piece to this button.
+      pen.setColor(0xfffafafa);
+      canvas.drawCircle(left + 8 * step, top + 6 * step, 21, pen);
+      OverlayFilter.Pixels pixels = new OverlayFilter.Pixels(bitmap);
+      assertTrue("count below real cannon", OverlayFilter.hasCountBelow(pixels, boxes[cannon], grid));
+      assertFalse("cannon ink remains visible", OverlayFilter.solidWhiteFace(pixels, boxes[cannon]));
+      assertTrue("bubble in toolbar", OverlayFilter.socialButtons(pixels, grid).get(bubble));
+      assertTrue("count below bubble", OverlayFilter.hasCountBelow(pixels, boxes[bubble], grid));
+      assertTrue("bubble has solid white fill", OverlayFilter.solidWhiteFace(pixels, boxes[bubble]));
+      BitSet review = new BitSet(90);
+      assertEquals(1, Detector.discardBadges(bitmap, grid, boxes, cells, review));
+      assertEquals(' ', cells[8][8]);
+      assertTrue(review.get(bubble));
+      assertEquals('c', cells[4][8]);
+    } finally {
+      bitmap.recycle();
+    }
+  }
+
   public void testEngineAndStaleSearch() throws Exception {
     Engine engine = new Engine(target());
     String options = new Preferences(target()).engine("builtin").options;

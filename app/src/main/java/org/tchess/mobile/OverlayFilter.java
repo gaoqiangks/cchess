@@ -197,13 +197,27 @@ final class OverlayFilter {
         && maxY - minY + 1 <= .36f * sy;
   }
 
+  // A white toolbar icon has a nearly solid centre, even when the board shows through
+  // a few holes (for example the three dots in a speech bubble).
+  static boolean solidWhiteFace(Pixels board, Detector.Box icon) {
+    int light = 0, samples = 0;
+    for (int y = -4; y <= 4; y++)
+      for (int x = -4; x <= 4; x++) {
+        if (x * x + y * y > 16) continue;
+        samples++;
+        if (white(board.rgb, board.width, board.height,
+            icon.cx + x * .075f * icon.w, icon.cy + y * .075f * icon.h)) light++;
+      }
+    return light * 5 >= samples * 4;
+  }
+
   private static boolean white(int[] rgb, int w, int h, float x, float y) {
     int px = Math.round(x), py = Math.round(y);
     if (px < 0 || px >= w || py < 0 || py >= h) return false;
     return white(rgb[py * w + px]);
   }
 
-  private static boolean white(int colour) {
+  static boolean white(int colour) {
     int r = colour >> 16 & 255,
         g = colour >> 8 & 255,
         b = colour & 255,
