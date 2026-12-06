@@ -359,7 +359,7 @@ public final class MainActivity extends Activity {
     ui.tool(bottomTools, EDIT, "摆子", "编辑棋盘局面", this::editCurrentPosition);
     ui.tool(bottomTools, SAVE, "存谱", "保存当前棋谱", () -> files.save(false));
     ui.tool(bottomTools, TURN, "换先", "交换当前局面行棋方", this::changeTurn);
-    ui.tool(bottomTools, PHOTO, "识图", "从手机选择棋盘图片", () -> files.pick(DocumentActions.IMAGE))
+    ui.tool(bottomTools, PHOTO, "识图", "从系统相册选择棋盘图片", () -> files.pick(DocumentActions.IMAGE))
         .setOnLongClickListener(
             v -> {
               menus.position();

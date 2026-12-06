@@ -2,6 +2,8 @@ package org.tchess.mobile;
 
 import android.app.*;
 import android.content.*;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.database.Cursor;
 import android.graphics.*;
 import android.net.Uri;
@@ -86,19 +88,73 @@ final class DocumentActions {
   }
 
   void pick(int kind) {
+    if (kind == IMAGE) {
+      openAlbum();
+      return;
+    }
     boolean saveDirectory =
         kind == SAVE_DIRECTORY || kind == CHANGE_DIRECTORY || kind == BROWSE_SAVE_DIRECTORY;
     boolean tree = kind == SKIN || kind == TREE || saveDirectory;
     Intent i = new Intent(tree ? Intent.ACTION_OPEN_DOCUMENT_TREE : Intent.ACTION_OPEN_DOCUMENT);
     if (!tree) {
       i.addCategory(Intent.CATEGORY_OPENABLE);
-      i.setType(kind == IMAGE ? "image/*" : "*/*");
+      i.setType("*/*");
     }
     i.addFlags(
         Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
     if (kind == OPEN || kind == TREE || saveDirectory)
       i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
     launchFilePicker(i, kind, saveDirectory ? authorizedSaveTree() : null);
+  }
+
+  private void openAlbum() {
+    Intent photos = new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*");
+    // This optional extra is ignored by photo pickers without album-tab support.
+    photos.putExtra(MediaStore.EXTRA_PICK_IMAGES_LAUNCH_TAB, MediaStore.PICK_IMAGES_TAB_ALBUMS);
+    if (startAlbum(photos)) return;
+
+    PackageManager pm = a.getPackageManager();
+    Intent backport = new Intent("androidx.activity.result.contract.action.PICK_IMAGES");
+    ResolveInfo picker = pm.resolveActivity(
+        backport, PackageManager.MATCH_DEFAULT_ONLY | PackageManager.MATCH_SYSTEM_ONLY);
+    if (picker != null && startAlbum(backport.setClassName(picker.activityInfo.packageName,
+        picker.activityInfo.name).setType("image/*"))) return;
+
+    Intent gallery = new Intent(Intent.ACTION_PICK)
+        .setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
+    if (openLegacyAlbum(gallery) || openLegacyAlbum(new Intent(Intent.ACTION_PICK).setType("image/*")))
+      return;
+    a.ui.message("无法打开系统相册", "请启用系统相册，或在相册中选中棋局图片，点「分享」并选择 cchess。");
+  }
+
+  private boolean openLegacyAlbum(Intent request) {
+    PackageManager pm = a.getPackageManager();
+    int flags = PackageManager.MATCH_DEFAULT_ONLY | PackageManager.MATCH_SYSTEM_ONLY;
+    ResolveInfo preferred = pm.resolveActivity(request, flags);
+    List<ResolveInfo> galleries = pm.queryIntentActivities(request, flags);
+    // Some older devices also advertise their document browser for image pick requests.
+    ResolveInfo first = null;
+    for (ResolveInfo gallery : galleries) {
+      String pkg = gallery.activityInfo.packageName;
+      if (pkg.endsWith(".documentsui")) continue;
+      if (first == null) first = gallery;
+      if (preferred != null && pkg.equals(preferred.activityInfo.packageName)
+          && gallery.activityInfo.name.equals(preferred.activityInfo.name)) {
+        first = gallery;
+        break;
+      }
+    }
+    return first != null &&
+        startAlbum(request.setClassName(first.activityInfo.packageName, first.activityInfo.name));
+  }
+
+  private boolean startAlbum(Intent intent) {
+    try {
+      a.startActivityForResult(intent, IMAGE);
+      return true;
+    } catch (ActivityNotFoundException | SecurityException unavailable) {
+      return false;
+    }
   }
 
   private void launchFilePicker(Intent intent, int kind, Uri tree) {
@@ -126,12 +182,17 @@ final class DocumentActions {
 
   void result(int kind, Intent intent) {
     Uri uri = intent == null ? null : intent.getData();
-    if (uri == null) {
-      cancelled(kind);
+    if (kind == IMAGE) {
+      Uri photo = uri;
+      if (photo == null && intent != null && intent.getClipData() != null
+          && intent.getClipData().getItemCount() > 0) {
+        photo = intent.getClipData().getItemAt(0).getUri();
+      }
+      if (photo != null) image(photo);
       return;
     }
-    if (kind == IMAGE) {
-      image(uri);
+    if (uri == null) {
+      cancelled(kind);
       return;
     }
     if (kind == SAVE_DIRECTORY || kind == CHANGE_DIRECTORY || kind == BROWSE_SAVE_DIRECTORY) {

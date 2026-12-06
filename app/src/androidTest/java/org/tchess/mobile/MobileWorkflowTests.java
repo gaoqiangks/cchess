@@ -227,9 +227,22 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     initial();
     String original = ui(() -> a.game.pos().fen());
     android.app.UiAutomation automation = getInstrumentation().getUiAutomation();
-    ComponentName picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
-        .addCategory(Intent.CATEGORY_OPENABLE).resolveActivity(a.getPackageManager());
-    click("识图");
+    List<Intent> attempts = new java.util.ArrayList<>();
+    android.app.Instrumentation.ActivityMonitor monitor = new android.app.Instrumentation.ActivityMonitor() {
+      @Override public android.app.Instrumentation.ActivityResult onStartActivity(Intent intent) {
+        attempts.add(new Intent(intent));
+        return null; // Let the system handle the intent so we can cancel its actual UI.
+      }
+    };
+    getInstrumentation().addMonitor(monitor);
+    try {
+      click("识图");
+    } finally {
+      getInstrumentation().removeMonitor(monitor);
+    }
+    for (Intent request : attempts) DocumentPickerTest.assertAlbumIntent(request);
+    Intent last = attempts.isEmpty() ? null : attempts.get(attempts.size() - 1);
+    ComponentName picker = last == null ? null : last.resolveActivity(a.getPackageManager());
     String foreground = "";
     for (int i = 0; i < 80; i++) {
       android.view.accessibility.AccessibilityNodeInfo root = automation.getRootInActiveWindow();
@@ -240,8 +253,15 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
       }
       Thread.sleep(100);
     }
-    assertFalse("文件选择器未打开", foreground.isEmpty() || foreground.equals(a.getPackageName()));
-    if (picker != null) assertEquals(picker.getPackageName(), foreground);
+    if (picker != null) {
+      assertEquals("相册未打开", picker.getPackageName(), foreground);
+    } else if (foreground.equals(a.getPackageName())) {
+      // A device without an image picker stays in the app and offers the gallery share workflow.
+      assertTrue(dialogText("无法打开系统相册").isVisibleToUser());
+    } else {
+      assertNotNull("No gallery request issued", last);
+      assertFalse("无法获取相册窗口", foreground.isEmpty());
+    }
     assertTrue(
         automation.performGlobalAction(
             android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK));
