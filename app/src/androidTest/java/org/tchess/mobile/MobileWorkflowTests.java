@@ -227,18 +227,21 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     initial();
     String original = ui(() -> a.game.pos().fen());
     android.app.UiAutomation automation = getInstrumentation().getUiAutomation();
+    ComponentName picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+        .addCategory(Intent.CATEGORY_OPENABLE).resolveActivity(a.getPackageManager());
     click("识图");
     String foreground = "";
     for (int i = 0; i < 80; i++) {
       android.view.accessibility.AccessibilityNodeInfo root = automation.getRootInActiveWindow();
       if (root != null && root.getPackageName() != null) {
         foreground = root.getPackageName().toString();
-        if (!foreground.equals(a.getPackageName())) break;
+        if (picker != null ? foreground.equals(picker.getPackageName())
+            : !foreground.equals(a.getPackageName())) break;
       }
       Thread.sleep(100);
     }
-    assertFalse("照片选择器未打开", foreground.isEmpty() || foreground.equals(a.getPackageName()));
-    assertFalse(foreground, foreground.endsWith(".documentsui"));
+    assertFalse("文件选择器未打开", foreground.isEmpty() || foreground.equals(a.getPackageName()));
+    if (picker != null) assertEquals(picker.getPackageName(), foreground);
     assertTrue(
         automation.performGlobalAction(
             android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK));
@@ -502,9 +505,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
       click("标准");
       click("开始或停止持续分析");
       waitFor(() -> a.board.hints.size() == 6 && variationMove(false, 6) != null);
-      click("菜单");
-      assertTrue(dialogText("外观与布局").performAction(AccessibilityNodeInfo.ACTION_CLICK));
-      assertTrue(dialogText("箭头配色与棋子阴影").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      openArrowAppearance();
       AccessibilityNodeInfo field = dialogText("每方提示几招");
       Bundle input = new Bundle();
       input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "0");
@@ -541,6 +542,47 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     } finally {
       assertTrue(restore.commit());
     }
+  }
+
+  public void testArrowWidthPreviewCancelAndSave() throws Exception {
+    initial();
+    String key = "arrowWidthPercent";
+    SharedPreferences.Editor restore = a.prefs.data.edit();
+    if (a.prefs.data.contains(key)) restore.putInt(key, a.prefs.number(key, 100));
+    else restore.remove(key);
+    try {
+      a.prefs.data.edit().remove(key).apply();
+      openArrowAppearance();
+      AccessibilityNodeInfo width = dialogText("箭头粗细");
+      assertEquals(100f, width.getRangeInfo().getCurrent(), 0f);
+      Bundle change = new Bundle();
+      change.putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 50);
+      int setProgress = AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId();
+      assertTrue(width.performAction(setProgress, change));
+      assertNotNull(dialogText("箭头粗细  50%"));
+      assertEquals(100, a.prefs.arrowWidthPercent());
+      assertTrue(dialogText("取消").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      waitFor(a::hasWindowFocus);
+      openArrowAppearance();
+      width = dialogText("箭头粗细");
+      assertEquals(100f, width.getRangeInfo().getCurrent(), 0f);
+      change.putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 200);
+      assertTrue(width.performAction(setProgress, change));
+      assertNotNull(dialogText("箭头粗细  200%"));
+      assertTrue(dialogText("保存").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      waitFor(() -> a.prefs.arrowWidthPercent() == 200 && a.hasWindowFocus());
+      openArrowAppearance();
+      assertEquals(200f, dialogText("箭头粗细").getRangeInfo().getCurrent(), 0f);
+      assertTrue(dialogText("取消").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    } finally {
+      assertTrue(restore.commit());
+    }
+  }
+
+  private void openArrowAppearance() throws Exception {
+    click("菜单");
+    assertTrue(dialogText("外观与布局").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    assertTrue(dialogText("箭头配色与棋子阴影").performAction(AccessibilityNodeInfo.ACTION_CLICK));
   }
 
   private Rect numberInk(Bitmap board) {

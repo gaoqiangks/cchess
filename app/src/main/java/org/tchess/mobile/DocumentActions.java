@@ -86,80 +86,32 @@ final class DocumentActions {
   }
 
   void pick(int kind) {
-    if (kind == IMAGE) {
-      openAlbum();
-      return;
-    }
     boolean saveDirectory =
         kind == SAVE_DIRECTORY || kind == CHANGE_DIRECTORY || kind == BROWSE_SAVE_DIRECTORY;
     boolean tree = kind == SKIN || kind == TREE || saveDirectory;
     Intent i = new Intent(tree ? Intent.ACTION_OPEN_DOCUMENT_TREE : Intent.ACTION_OPEN_DOCUMENT);
     if (!tree) {
       i.addCategory(Intent.CATEGORY_OPENABLE);
-      i.setType("*/*");
+      i.setType(kind == IMAGE ? "image/*" : "*/*");
     }
     i.addFlags(
         Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
     if (kind == OPEN || kind == TREE || saveDirectory)
       i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-    if (saveDirectory) {
-      Uri start = authorizedSaveTree();
-      if (start == null)
-        start =
-            DocumentsContract.buildDocumentUri(
-                "com.android.externalstorage.documents", "primary:Documents");
-      else
-        start =
-            DocumentsContract.buildDocumentUriUsingTree(
-                start, DocumentsContract.getTreeDocumentId(start));
-      i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, start);
-    }
-    a.startActivityForResult(i, kind);
+    launchFilePicker(i, kind, saveDirectory ? authorizedSaveTree() : null);
   }
 
-  private void openAlbum() {
-    if (launchAlbum(new Intent("android.provider.action.PICK_IMAGES").setType("image/*"))) return;
-    Intent gallery =
-        new Intent(Intent.ACTION_PICK)
-            .setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
-    if (launchAlbum(gallery) || launchAlbum(new Intent(Intent.ACTION_PICK).setType("image/*")))
-      return;
-    a.ui.message("选择棋盘照片", "这台设备没有可用的照片选择器。请在手机相册中选中棋盘照片，点分享并选择「"
-        + a.getString(R.string.app_name) + "」。");
-  }
-
-  private boolean launchAlbum(Intent request) {
-    android.content.pm.PackageManager managers = a.getPackageManager();
-    List<Intent> matches = new ArrayList<>();
-    android.content.pm.ResolveInfo preferred =
-        managers.resolveActivity(request, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
-    for (android.content.pm.ResolveInfo info :
-        managers.queryIntentActivities(
-            request, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)) {
-      String pkg = info.activityInfo.packageName;
-      if (pkg.endsWith(".documentsui")) continue;
-      Intent candidate = new Intent(request).setClassName(pkg, info.activityInfo.name);
-      if (preferred != null
-          && preferred.activityInfo != null
-          && pkg.equals(preferred.activityInfo.packageName)
-          && info.activityInfo.name.equals(preferred.activityInfo.name)) {
-        matches.clear();
-        matches.add(candidate);
-        break;
-      }
-      matches.add(candidate);
-    }
-    if (matches.isEmpty()) return false;
-    Intent selected = matches.remove(0);
-    if (!matches.isEmpty())
-      selected =
-          Intent.createChooser(selected, "选择相册")
-              .putExtra(Intent.EXTRA_INITIAL_INTENTS, matches.toArray(new Intent[0]));
+  private void launchFilePicker(Intent intent, int kind, Uri tree) {
+    Uri folder =
+        tree == null
+            ? DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:")
+            : DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+    intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, folder);
     try {
-      a.startActivityForResult(selected, IMAGE);
-      return true;
+      a.startActivityForResult(intent, kind);
     } catch (ActivityNotFoundException | SecurityException e) {
-      return false;
+      cancelled(kind);
+      a.ui.message("无法浏览文件", "请检查系统文件选择器是否已启用。");
     }
   }
 
@@ -169,7 +121,7 @@ final class DocumentActions {
             .setType(mime)
             .addCategory(Intent.CATEGORY_OPENABLE);
     i.putExtra(Intent.EXTRA_TITLE, name);
-    a.startActivityForResult(i, kind);
+    launchFilePicker(i, kind, null);
   }
 
   void result(int kind, Intent intent) {
@@ -1042,6 +994,7 @@ final class DocumentActions {
     AlertDialog dialog =
         new AlertDialog.Builder(a)
             .setTitle("我的棋谱")
+            .setNeutralButton("浏览文件", (d, which) -> pick(OPEN))
             .setView(content)
             .setNegativeButton("关闭", null)
             .show();
@@ -1097,13 +1050,11 @@ final class DocumentActions {
                   folder -> directory(tree, DocumentsContract.getDocumentId(folder)));
           } else if (i == 1) {
             File[] list = a.session.library.listFiles(File::isFile);
-            if (list == null || list.length == 0) {
-              a.notice("尚无自动保存的棋谱，可在棋谱设置里启用");
-              return;
-            }
-            Arrays.sort(list, (x, y) -> Long.compare(y.lastModified(), x.lastModified()));
             List<Entry> rows = new ArrayList<>();
-            for (File f : list) rows.add(new Entry(f.getName(), Uri.fromFile(f), false));
+            if (list != null) {
+              Arrays.sort(list, (x, y) -> Long.compare(y.lastModified(), x.lastModified()));
+              for (File f : list) rows.add(new Entry(f.getName(), Uri.fromFile(f), false));
+            }
             showEntries("自动保存", rows, null, null);
           } else if (i == 3 || a.prefs.text("directory", "").isEmpty()) pick(TREE);
           else directory(Uri.parse(a.prefs.text("directory", "")), null);
@@ -1123,23 +1074,25 @@ final class DocumentActions {
   }
 
   private void showEntries(String label, List<Entry> entries, Uri tree, String id) {
+    AlertDialog.Builder dialog =
+        new AlertDialog.Builder(a)
+            .setTitle(label)
+            .setNeutralButton("浏览文件", (d, which) -> pick(OPEN))
+            .setNegativeButton("返回", null);
     if (entries.isEmpty()) {
-      a.notice("这个目录没有棋谱");
+      dialog.setMessage("这个目录没有棋谱").show();
       return;
     }
     String[] labels =
         entries.stream().map(e -> e.dir ? "▸  " + e.name : e.name).toArray(String[]::new);
     AlertDialog d =
-        new AlertDialog.Builder(a)
-            .setTitle(label)
-            .setItems(
+        dialog.setItems(
                 labels,
                 (x, i) -> {
                   Entry e = entries.get(i);
                   if (e.dir) directory(tree, DocumentsContract.getDocumentId(e.uri));
                   else open(e.uri);
                 })
-            .setNegativeButton("返回", null)
             .show();
     d.getListView()
         .setOnItemLongClickListener(

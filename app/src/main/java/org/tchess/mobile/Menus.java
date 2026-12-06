@@ -2,7 +2,10 @@ package org.tchess.mobile;
 
 import android.app.*;
 import android.content.*;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.net.Uri;
+import android.view.View;
 import android.widget.*;
 import com.sojourners.chess.model.ManualRecord;
 import java.io.*;
@@ -86,7 +89,7 @@ final class Menus {
         new String[] {
           "新开一局",
           "手动摆子",
-          "从相册识别棋盘",
+          "从图片识别棋盘",
           "从剪贴板识别棋盘图片",
           "复制局面图片",
           "导出棋盘 PNG",
@@ -733,6 +736,7 @@ final class Menus {
   private void colors() {
     Ui.Form f = ui.new Form("箭头配色与棋子阴影");
     CheckBox hints = f.check("显示棋步提示箭头", p.flag("hints", true));
+    SeekBar width = arrowWidthControl(f);
     EditText depth = f.number("每方提示几招（1–" + Preferences.MAX_HINT_MOVES_PER_SIDE + "）", p.hintMovesPerSide());
     depth.setContentDescription("每方提示几招");
     f.caption("红黑各自从 1 编号。设为 3 时，每条线路红方最多显示 3 招，黑方也最多显示 3 招。");
@@ -789,6 +793,7 @@ final class Menus {
             p.set("opacity" + keys[i], alphas[i]);
           }
           p.set("arrowNumbers", nums.isChecked());
+          p.set("arrowWidthPercent", width.getProgress());
           p.set("hintPlies", movesPerSide);
           p.set("hints", hints.isChecked());
           p.set("shadow", shadow.isChecked());
@@ -797,6 +802,41 @@ final class Menus {
           p.set("shadowSize", rad);
           a.drawBoard();
         });
+  }
+
+  private SeekBar arrowWidthControl(Ui.Form form) {
+    SeekBar width = new SeekBar(a);
+    width.setMin(Preferences.MIN_ARROW_WIDTH_PERCENT);
+    width.setMax(Preferences.MAX_ARROW_WIDTH_PERCENT);
+    width.setProgress(p.arrowWidthPercent());
+    width.setContentDescription("箭头粗细");
+    TextView label = ui.label("箭头粗细  " + width.getProgress() + "%", 16, Ui.INK);
+    View sample = new View(a) {
+      private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+      @Override
+      protected void onDraw(Canvas canvas) {
+        paint.setColor(Ui.GREEN);
+        float y = getHeight() / 2f;
+        BoardView.drawArrowShape(canvas, paint, ui.d(8), y, getWidth() - ui.d(8), y,
+            getHeight() * 1.3f, width.getProgress());
+      }
+    };
+    LinearLayout row = ui.row();
+    row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+    row.addView(sample, ui.d(104), ui.d(38));
+    form.content.addView(row);
+    form.content.addView(width);
+    width.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+      public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+        label.setText("箭头粗细  " + progress + "%");
+        sample.invalidate();
+      }
+
+      public void onStartTrackingTouch(SeekBar bar) {}
+      public void onStopTrackingTouch(SeekBar bar) {}
+    });
+    return width;
   }
 
   void weightsHelp() {
@@ -817,7 +857,7 @@ final class Menus {
             ui.message(
                 "手机操作",
                 "点选棋子和落点即可走棋，也可拖动。顶部「红方」「黑方」独立切换引擎执子，亮起表示该方由电脑走。长按其中一个可选择对弈方式。底部「更多」可悔棋、播放或打开棋谱。\n\n"
-                    + "「识图」可从相册选图；核对棋子、设置先手后点「完成」。回到旧棋步再走另一着会保存为变招。推演棋盘可单独使用，返回时可选择将推演线路写入主谱。\n\n"
+                    + "点「识图」可浏览手机文件夹并选择图片；核对棋子、设置先手后点「完成」。回到旧棋步再走另一着会保存为变招。推演棋盘可单独使用，返回时可选择将推演线路写入主谱。\n\n"
                     + "本地对弈与图片识别可在飞行模式使用。云库在启用后向所选服务发送局面。"),
         () -> link("https://github.com/sojourners/public-Xiangqi/blob/V2.0/MANUAL.md"),
         () -> link("https://github.com/sojourners/public-Xiangqi/releases"),

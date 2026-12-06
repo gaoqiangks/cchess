@@ -7,6 +7,7 @@ import org.json.*;
 
 final class Preferences {
   static final int MAX_HINT_MOVES_PER_SIDE = 20;
+  static final int MIN_ARROW_WIDTH_PERCENT = 50, MAX_ARROW_WIDTH_PERCENT = 200;
   final SharedPreferences data;
   private final Context context;
 
@@ -30,6 +31,11 @@ final class Preferences {
   int hintMovesPerSide() {
     // Preserve the numeric preference stored by 0.2.6.
     return Math.max(1, Math.min(MAX_HINT_MOVES_PER_SIDE, number("hintPlies", 3)));
+  }
+
+  int arrowWidthPercent() {
+    return Math.max(MIN_ARROW_WIDTH_PERCENT,
+        Math.min(MAX_ARROW_WIDTH_PERCENT, number("arrowWidthPercent", 100)));
   }
 
   void set(String k, int v) {
