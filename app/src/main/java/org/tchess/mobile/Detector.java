@@ -191,6 +191,7 @@ final class Detector implements AutoCloseable {
     Recognition bookCorrection;
     boolean sideBySide;
     boolean partial;
+    BitSet[] glyphPeers;
 
     Recognition(char[][] board, BitSet review, boolean imageFlipped) {
       this.board = board;
@@ -219,6 +220,30 @@ final class Detector implements AutoCloseable {
 
     boolean playable() {
       return legalTurns != 0 && !partial;
+    }
+
+    boolean confirmedByPeer(int cell, RakuXqPhotoReader.Result candidate) {
+      if (glyphPeers == null) return false;
+      BitSet matches = glyphPeers[imageFlipped ? 89 - cell : cell];
+      if (matches == null) return false;
+      char piece = board[cell / 9][cell % 9];
+      if (piece == ' ') return false;
+      int corroborating = 0;
+      boolean agreedReference = false;
+      for (int j = matches.nextSetBit(0); j >= 0; j = matches.nextSetBit(j + 1)) {
+        int peer = imageFlipped ? 89 - j : j;
+        char prior = board[peer / 9][peer % 9], other = candidate.board[peer / 9][peer % 9];
+        if (prior == ' ' || Character.isUpperCase(prior) != Character.isUpperCase(piece)
+            || candidate.review.get(peer)) continue;
+        if (prior == other && other != piece) return false;
+        if (other == piece) {
+          corroborating++;
+          agreedReference |= prior == piece;
+        }
+      }
+      // One peer labelled alike by both readers suffices. Conflicting peer labels
+      // require the other reader to confirm at least two distinct matching faces.
+      return agreedReference || corroborating >= 2;
     }
   }
 
@@ -338,7 +363,8 @@ final class Detector implements AutoCloseable {
         if (before != ' ') sharedPieces++;
         continue;
       }
-      if (after == ' ' || candidate.review.get(i)) return previous;
+      if (after == ' ' || candidate.review.get(i) || previous.confirmedByPeer(i, candidate))
+        return previous;
       boolean edge = col == 0 || col == 8 || row == 0 || row == 9;
       if (before == ' ') {
         if (!playable) return previous;
@@ -466,6 +492,7 @@ final class Detector implements AutoCloseable {
       int row = i / 9, file = i % 9;
       char value = first.board[row][file];
       if (cells[row][file] == value) continue;
+      if (value != ' ' && previous.confirmedByPeer(i, first)) continue;
       if (first.review.get(i) && !first.matchingGlyphs.get(i)
           && !(twoViews && !second.review.get(i) && second.board[row][file] == value))
         continue;
@@ -773,6 +800,7 @@ final class Detector implements AutoCloseable {
       char[][] position = Position.empty();
       BitSet review = new BitSet(90);
       Box[] recognised = new Box[90];
+      BitSet[] glyphPeers = null;
       int pieces = 0, generals = 0;
       boolean palace = false;
       for (int i = 0; i < 90; i++) {
@@ -780,7 +808,7 @@ final class Detector implements AutoCloseable {
         recognised[i] = choose(a[i], z[i], third);
       }
       if (refined != null || visibleGrid(crop, board)) {
-        readDetails(image, board, l, t, sx, sy, a, z, cleaned, recognised);
+        glyphPeers = readDetails(image, board, l, t, sx, sy, a, z, cleaned, recognised);
       }
       for (int i = 0; i < 90; i++) {
         Box third = cleaned == null ? null : cleaned[i];
@@ -827,6 +855,7 @@ final class Detector implements AutoCloseable {
       }
       markDuplicateGenerals(position, review);
       Recognition base = oriented(position, review);
+      base.glyphPeers = glyphPeers;
       if (base.legalTurns != 0) return base;
       Box[] original = new Box[90];
       for (int i = 0; i < 90; i++) {
@@ -940,7 +969,7 @@ final class Detector implements AutoCloseable {
     return count >= 4 && red && black && maxX - minX >= 2 && maxY - minY >= 3;
   }
 
-  private void readDetails(
+  private BitSet[] readDetails(
       Bitmap image,
       Box grid,
       int left,
@@ -1015,7 +1044,7 @@ final class Detector implements AutoCloseable {
                           || chosen[i].score >= .85f));
       centres[i] = broad[i] == null ? chosen[i] : broad[i];
     }
-    BoardGlyphs.refine(image, original, left, top, sx, sy, centres, chosen, trusted, needsGlyph);
+    return BoardGlyphs.refine(image, original, left, top, sx, sy, centres, chosen, trusted, needsGlyph);
   }
 
   private Box[] detailSquares(Bitmap image, Box board, int quadrant, float span, Box[] knights)

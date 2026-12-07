@@ -13,7 +13,7 @@ final class BoardGlyphs {
 
   private BoardGlyphs() {}
 
-  static void refine(
+  static BitSet[] refine(
       Bitmap source,
       Detector.Box board,
       int left,
@@ -51,15 +51,11 @@ final class BoardGlyphs {
       sample.recycle();
     }
     Detector.Box[] before = chosen.clone();
+    BitSet[] peers = new BitSet[90];
     for (int i = 0; i < 90; i++) {
       if (needsGlyph.get(i)) chosen[i] = null;
       if (glyphs[i] == null) continue;
       char current = before[i].piece;
-      if (!needsGlyph.get(i)
-          && ("pbnrc".indexOf(Character.toLowerCase(current)) < 0
-              || Character.toLowerCase(current) == 'b'
-                  && (Position.elephantPoint(i % 9, i / 9)
-                      || Position.elephantPoint(i % 9, 9 - i / 9)))) continue;
       float[] byType = new float[Detector.LABELS.length()];
       int[] sameSideMatches = new int[byType.length];
       for (int j = 0; j < 90; j++) {
@@ -77,6 +73,11 @@ final class BoardGlyphs {
         float score = Math.max(glyphs[i].match(glyphs[j]), glyphs[j].match(glyphs[i]));
         byType[k] = Math.max(byType[k], score);
         if (sameSide && score > .93f) sameSideMatches[k]++;
+        // Capture the shape relationship before either reader changes a label.
+        if (sameSide && trusted[i] && glyphs[i].sameFace(glyphs[j], score)) {
+          if (peers[i] == null) peers[i] = new BitSet(90);
+          peers[i].set(j);
+        }
       }
       int best = 0;
       float second = 0;
@@ -88,6 +89,11 @@ final class BoardGlyphs {
       }
       char piece = Detector.LABELS.charAt(best);
       if (byType[best] <= .935f || byType[best] - second <= .085f) continue;
+      if (!needsGlyph.get(i)
+          && ("pbnrc".indexOf(Character.toLowerCase(current)) < 0
+              || Character.toLowerCase(current) == 'b'
+                  && (Position.elephantPoint(i % 9, i / 9)
+                      || Position.elephantPoint(i % 9, 9 - i / 9)))) continue;
       if (needsGlyph.get(i)) {
         if (piece == current && sameSideMatches[best] > 0) chosen[i] = before[i];
       } else if (piece != current
@@ -97,17 +103,29 @@ final class BoardGlyphs {
         chosen[i] = new Detector.Box(piece, box.cx, box.cy, box.w, box.h, box.score);
       }
     }
+    return peers;
   }
 
   private static final class Glyph {
-    final float[] luma = new float[SIDE * SIDE], centred = new float[CORE * CORE];
+    final float[] luma, centred = new float[CORE * CORE];
     final float[] inverseNorm = new float[OFFSETS * OFFSETS];
+    Glyph smoothed;
 
     Glyph(int[] pixels) {
+      this(luminance(pixels));
+    }
+
+    private static float[] luminance(int[] pixels) {
+      float[] values = new float[pixels.length];
       for (int i = 0; i < pixels.length; i++) {
         int c = pixels[i];
-        luma[i] = (77 * Color.red(c) + 150 * Color.green(c) + 29 * Color.blue(c)) / 256f;
+        values[i] = (77 * Color.red(c) + 150 * Color.green(c) + 29 * Color.blue(c)) / 256f;
       }
+      return values;
+    }
+
+    private Glyph(float[] luma) {
+      this.luma = luma;
       for (int y = 0; y < OFFSETS; y++)
         for (int x = 0; x < OFFSETS; x++) {
           float sum = 0, sumSquares = 0;
@@ -128,6 +146,27 @@ final class BoardGlyphs {
                 centred[v * CORE + u] = (luma[(y + v) * SIDE + x + u] - mean) * inverse;
           }
         }
+    }
+
+    // Sampling a sharp stroke at slightly different centres can shift its weight into an
+    // adjacent pixel. Compare both faces at a second scale before discarding a close match.
+    private Glyph smooth() {
+      if (smoothed != null) return smoothed;
+      float[] values = luma.clone();
+      for (int y = 1; y < SIDE - 1; y++)
+        for (int x = 1; x < SIDE - 1; x++) {
+          int i = y * SIDE + x;
+          values[i] = (4 * luma[i] + 2 * (luma[i-1] + luma[i+1] + luma[i-SIDE] + luma[i+SIDE])
+              + luma[i-SIDE-1] + luma[i-SIDE+1] + luma[i+SIDE-1] + luma[i+SIDE+1]) / 16;
+        }
+      return smoothed = new Glyph(values);
+    }
+
+    private boolean sameFace(Glyph other, float score) {
+      if (score >= .94f) return true;
+      if (score <= .82f) return false;
+      Glyph a = smooth(), b = other.smooth();
+      return Math.max(a.match(b), b.match(a)) >= .955f;
     }
 
     float match(Glyph other) {

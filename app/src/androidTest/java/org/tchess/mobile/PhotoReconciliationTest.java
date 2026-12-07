@@ -49,6 +49,49 @@ public class PhotoReconciliationTest extends InstrumentationTestCase {
     assertTrue(Detector.mergePhotograph(prior, first, view(complete, new BitSet()), false).playable());
   }
 
+  public void testMatchingFacesProtectRookOnlyWithIndependentReference() {
+    char[][] original = Position.parse("r3k3r/9/9/9/4p4/9/9/9/9/4K4 w - - 0 1").cells;
+    char[][] disputed = Position.copy(original);
+    disputed[0][0] = 'n';
+    for (boolean reversed : new boolean[] {false, true}) {
+      Detector.Recognition prior = new Detector.Recognition(original, new BitSet(), reversed);
+      prior.glyphPeers = new BitSet[90];
+      BitSet matches = new BitSet(90);
+      prior.glyphPeers[reversed ? 89 : 0] = matches;
+      matches.set(reversed ? 81 : 8);
+      assertNull(Detector.mergePhotograph(prior, view(disputed, new BitSet()), null, true));
+      BitSet uncertainReference = new BitSet();
+      uncertainReference.set(8);
+      Detector.Recognition revised =
+          Detector.mergePhotograph(prior, view(disputed, uncertainReference), null, true);
+      assertNotNull(revised);
+      assertEquals('n', revised.board[0][0]);
+    }
+  }
+
+  public void testConflictingPeerLabelsRequireTwoMatchingFaces() {
+    char[][] board = Position.parse("4k4/9/9/2p1r1r2/9/4p4/9/9/9/4K4 w - - 0 1").cells;
+    char[][] other = Position.copy(board);
+    other[3][2] = 'r';
+    other[3][4] = other[3][6] = 'p';
+    Detector.Recognition prior = new Detector.Recognition(board, new BitSet(), false);
+    prior.glyphPeers = new BitSet[90];
+    BitSet peers = new BitSet(90);
+    prior.glyphPeers[29] = peers;
+    peers.set(31);
+    RakuXqPhotoReader.Result candidate = view(other, new BitSet());
+    assertFalse(prior.confirmedByPeer(29, candidate));
+    peers.set(33);
+    assertTrue(prior.confirmedByPeer(29, candidate));
+    candidate.review.set(33);
+    assertFalse(prior.confirmedByPeer(29, candidate));
+    candidate.review.clear(33);
+    board[3][6] = ' ';
+    assertFalse(prior.confirmedByPeer(29, candidate));
+    board[3][6] = 'R';
+    assertFalse(prior.confirmedByPeer(29, candidate));
+  }
+
   public void testUnobservedIntersectionsStayInADraft() {
     char[][] visible = Position.parse(FEN).cells;
     visible[2][8] = ' ';
