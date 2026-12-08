@@ -38,6 +38,27 @@ public class PhotoReconciliationTest extends InstrumentationTestCase {
     assertNotNull(Detector.mergePhotograph(prior, first, view(complete, new BitSet()), true));
   }
 
+  public void testToolbarAdditionCanBeConfirmedByAnotherViewOrVisibleGlyph() {
+    char[][] complete = Position.parse(FEN).cells;
+    char[][] missed = Position.copy(complete);
+    missed[2][8] = ' ';
+    for (boolean flipped : new boolean[] {false, true}) {
+      Detector.Recognition prior = new Detector.Recognition(missed, new BitSet(), flipped);
+      prior.overlayConflicts = new BitSet(180);
+      prior.overlayConflicts.set(flipped ? 89 - KNIGHT : KNIGHT);
+      RakuXqPhotoReader.Result first = view(complete, new BitSet());
+      assertNull(Detector.mergePhotograph(prior, first, null, true));
+      assertNull(Detector.mergePhotograph(prior, first, view(missed, new BitSet()), true));
+      BitSet uncertain = new BitSet();
+      uncertain.set(KNIGHT);
+      assertNull(Detector.mergePhotograph(prior, first, view(complete, uncertain), true));
+      assertEquals('n', Detector.mergePhotograph(prior, first, view(complete, new BitSet()), true)
+          .board[2][8]);
+      first.matchingGlyphs.set(KNIGHT);
+      assertEquals('n', Detector.mergePhotograph(prior, first, null, true).board[2][8]);
+    }
+  }
+
   public void testChangingTheGridRequiresTwoConsistentViews() {
     char[][] complete = Position.parse(FEN).cells;
     char[][] other = Position.copy(complete);

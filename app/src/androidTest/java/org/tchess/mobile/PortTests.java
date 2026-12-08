@@ -412,7 +412,7 @@ public class PortTests extends InstrumentationTestCase {
       pen.setTextSize(19);
       canvas.drawText("币", x - 9, top + 8 * step + 6, pen);
       BitSet review = new BitSet(90);
-      assertEquals(1, Detector.discardBadges(bitmap, grid, candidates, cells, review));
+      assertEquals(1, Detector.discardBadges(bitmap, grid, candidates, cells, review, new BitSet()));
       assertEquals(' ', cells[8][8]);
       assertTrue(review.get(80));
       for (int j = 0; j < squares.length - 1; j++)
@@ -434,8 +434,9 @@ public class PortTests extends InstrumentationTestCase {
       Detector.Box[] boxes = new Detector.Box[90];
       char[][] cells = Position.empty();
       int cannon = 44, bubble = 80;
-      int[] squares = {4, 20, 22, 26, 54, 60, 85, cannon, bubble};
-      char[] labels = {'k', 'b', 'b', 'p', 'P', 'P', 'K', 'c', 'c'};
+      // Three gold counters have no two-thirds majority among the five black detections.
+      int[] squares = {4, 20, 22, 54, 60, 85, cannon, bubble};
+      char[] labels = {'k', 'b', 'b', 'P', 'P', 'K', 'c', 'c'};
       for (int j = 0; j < squares.length; j++) {
         int i = squares[j], x = left + i % 9 * step, y = top + i / 9 * step;
         if (i == bubble) {
@@ -462,18 +463,16 @@ public class PortTests extends InstrumentationTestCase {
           canvas.drawText("6", x - 4, y + 48, pen);
         }
       }
-      // The separate like button establishes the vertical toolbar independently of
-      // the cannon's dark lettering. The detector assigned no piece to this button.
-      pen.setColor(0xfffafafa);
-      canvas.drawCircle(left + 8 * step, top + 6 * step, 21, pen);
       OverlayFilter.Pixels pixels = new OverlayFilter.Pixels(bitmap);
       assertTrue("count below real cannon", OverlayFilter.hasCountBelow(pixels, boxes[cannon], grid));
       assertFalse("cannon ink remains visible", OverlayFilter.solidWhiteFace(pixels, boxes[cannon]));
-      assertTrue("bubble in toolbar", OverlayFilter.socialButtons(pixels, grid).get(bubble));
+      assertFalse("isolated bubble", OverlayFilter.socialButtons(pixels, grid).get(bubble));
+      assertTrue("three dots in bubble", OverlayFilter.hasEllipsis(pixels, boxes[bubble]));
+      assertFalse("cannon lettering", OverlayFilter.hasEllipsis(pixels, boxes[cannon]));
       assertTrue("count below bubble", OverlayFilter.hasCountBelow(pixels, boxes[bubble], grid));
       assertTrue("bubble has solid white fill", OverlayFilter.solidWhiteFace(pixels, boxes[bubble]));
       BitSet review = new BitSet(90);
-      assertEquals(1, Detector.discardBadges(bitmap, grid, boxes, cells, review));
+      assertEquals(1, Detector.discardBadges(bitmap, grid, boxes, cells, review, new BitSet()));
       assertEquals(' ', cells[8][8]);
       assertTrue(review.get(bubble));
       assertEquals('c', cells[4][8]);

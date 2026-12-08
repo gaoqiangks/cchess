@@ -1,6 +1,7 @@
 package org.tchess.mobile;
 
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import java.util.Arrays;
 import java.util.BitSet;
 
@@ -195,6 +196,46 @@ final class OverlayFilter {
         && maxX - minX + 1 >= .035f * sx
         && maxY - minY + 1 >= .10f * sy
         && maxY - minY + 1 <= .36f * sy;
+  }
+
+  // A comment bubble has three small, evenly spaced holes in an otherwise white centre.
+  static boolean hasEllipsis(Pixels board, Detector.Box icon) {
+    int left = Math.round(icon.cx - .40f * icon.w), right = Math.round(icon.cx + .40f * icon.w);
+    int top = Math.round(icon.cy - .18f * icon.h), bottom = Math.round(icon.cy + .18f * icon.h);
+    if (left < 0 || right >= board.width || top < 0 || bottom >= board.height) return false;
+    Rect[] dots = new Rect[3];
+    int count = 0;
+    Rect current = null;
+    for (int x = left; x <= right; x++) {
+      int first = bottom + 1, last = top - 1;
+      for (int y = top; y <= bottom; y++) {
+        if (white(board.get(x, y))) continue;
+        first = Math.min(first, y);
+        last = y;
+      }
+      if (first > last) {
+        current = null;
+        continue;
+      }
+      if (x == left || x == right || first == top || last == bottom) return false;
+      if (current == null) {
+        if (count == dots.length) return false;
+        current = dots[count++] = new Rect(x, first, x + 1, last + 1);
+      } else {
+        current.union(x, first, x + 1, last + 1);
+      }
+    }
+    if (count != dots.length) return false;
+    for (Rect dot : dots) {
+      if (dot.width() < .04f * icon.w || dot.width() > .19f * icon.w
+          || dot.height() < .65f * dot.width() || dot.height() > 1.5f * dot.width()
+          || Math.abs(dot.width() - dots[1].width()) > .06f * icon.w
+          || Math.abs(dot.exactCenterY() - dots[1].exactCenterY()) > .05f * icon.h) return false;
+    }
+    float firstGap = dots[1].exactCenterX() - dots[0].exactCenterX();
+    float lastGap = dots[2].exactCenterX() - dots[1].exactCenterX();
+    return Math.abs(firstGap - lastGap) <= .05f * icon.w
+        && firstGap + lastGap >= .33f * icon.w && firstGap + lastGap <= .65f * icon.w;
   }
 
   // A white toolbar icon has a nearly solid centre, even when the board shows through

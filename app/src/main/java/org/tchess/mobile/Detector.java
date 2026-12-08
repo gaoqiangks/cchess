@@ -192,6 +192,15 @@ final class Detector implements AutoCloseable {
     boolean sideBySide;
     boolean partial;
     BitSet[] glyphPeers;
+    BitSet overlayConflicts;  // Image coordinates, black cells 0..89 and red cells 90..179.
+
+    boolean needsOverlayConfirmation(int cell, RakuXqPhotoReader.Result candidate) {
+      if (overlayConflicts == null || board[cell / 9][cell % 9] != ' ') return false;
+      char piece = candidate.board[cell / 9][cell % 9];
+      int original = imageFlipped ? 89 - cell : cell;
+      return piece != ' ' && !candidate.matchingGlyphs.get(cell)
+          && overlayConflicts.get(original + (Character.isUpperCase(piece) ? 90 : 0));
+    }
 
     Recognition(char[][] board, BitSet review, boolean imageFlipped) {
       this.board = board;
@@ -367,7 +376,7 @@ final class Detector implements AutoCloseable {
         return previous;
       boolean edge = col == 0 || col == 8 || row == 0 || row == 9;
       if (before == ' ') {
-        if (!playable) return previous;
+        if (!playable || previous.needsOverlayConfirmation(i, candidate)) return previous;
       } else if (Character.isUpperCase(before) != Character.isUpperCase(after)
           || playable && !edge && !previous.review.get(i)) return previous;
       changed.set(i);
@@ -393,8 +402,9 @@ final class Detector implements AutoCloseable {
         boolean aligned = sharedPhotographGrid(previous.board, detected.board);
         boolean needsSecondView = !aligned && !detected.partial;
         for (int i = 0; i < 90; i++) {
-          if (!detected.partial && detected.review.get(i) && !detected.matchingGlyphs.get(i)
-              && previous.board[i / 9][i % 9] != detected.board[i / 9][i % 9]) needsSecondView = true;
+          if (!detected.partial && previous.board[i / 9][i % 9] != detected.board[i / 9][i % 9]
+              && (detected.review.get(i) && !detected.matchingGlyphs.get(i)
+                  || previous.needsOverlayConfirmation(i, detected))) needsSecondView = true;
         }
         if (needsSecondView) second = rakuPhotograph.readPhotograph(image, 2);
         Recognition merged = mergePhotograph(previous, detected, second, aligned);
@@ -493,8 +503,8 @@ final class Detector implements AutoCloseable {
       char value = first.board[row][file];
       if (cells[row][file] == value) continue;
       if (value != ' ' && previous.confirmedByPeer(i, first)) continue;
-      if (first.review.get(i) && !first.matchingGlyphs.get(i)
-          && !(twoViews && !second.review.get(i) && second.board[row][file] == value))
+      if ((first.review.get(i) && !first.matchingGlyphs.get(i)
+          || previous.needsOverlayConfirmation(i, first)) && !(twoViews && !second.review.get(i) && second.board[row][file] == value))
         continue;
       cells[row][file] = value;
       review.set(i);
@@ -830,7 +840,8 @@ final class Detector implements AutoCloseable {
             || differs(third, chosen)
             || impossibleElephant(chosen, i)) review.set(i);
       }
-      int rejected = discardBadges(crop, board, recognised, position, review);
+      BitSet overlayConflicts = new BitSet(180);
+      int rejected = discardBadges(crop, board, recognised, position, review, overlayConflicts);
       boolean unreadable =
           pieces == rejected
               || ((pieces - rejected < 4 || !palace || generals > 2)
@@ -856,6 +867,7 @@ final class Detector implements AutoCloseable {
       markDuplicateGenerals(position, review);
       Recognition base = oriented(position, review);
       base.glyphPeers = glyphPeers;
+      base.overlayConflicts = overlayConflicts;
       if (base.legalTurns != 0) return base;
       Box[] original = new Box[90];
       for (int i = 0; i < 90; i++) {
@@ -1222,7 +1234,8 @@ final class Detector implements AutoCloseable {
   }
 
   // A social badge can sit exactly on a grid point. Compare its face to both sets of real pieces.
-  static int discardBadges(Bitmap board, Box grid, Box[] at, char[][] cells, BitSet review) {
+  static int discardBadges(Bitmap board, Box grid, Box[] at, char[][] cells, BitSet review,
+      BitSet overlayConflicts) {
     int[] colours = new int[90];
     int[] r = new int[32], g = new int[32], b = new int[32];
     for (int i = 0; i < 90; i++)
@@ -1251,12 +1264,33 @@ final class Detector implements AutoCloseable {
         colours[i] = (r[16] << 16) | (g[16] << 8) | b[16];
       }
     int black = faceColour(at, colours, false), red = faceColour(at, colours, true), removed = 0;
+    OverlayFilter.Pixels pixels = new OverlayFilter.Pixels(board);
+    BitSet controls = OverlayFilter.socialButtons(pixels, grid);
+    for (int i = 0; i < at.length; i++) {
+      if (at[i] == null || controls.get(i) || (i % 9 != 0 && i % 9 != 8)) continue;
+      if (OverlayFilter.white(colours[i]) && OverlayFilter.hasCountBelow(pixels, at[i], grid)
+          && OverlayFilter.hasEllipsis(pixels, at[i])) controls.set(i);
+    }
+    if ((black < 0 || red < 0) && !controls.isEmpty()) {
+      // A captioned toolbar button is a poor colour reference. In a sparse endgame
+      // even one such detection can prevent the real counters from forming a majority.
+      Box[] references = null;
+      for (int i = controls.nextSetBit(0); i >= 0; i = controls.nextSetBit(i + 1)) {
+        Box candidate = at[i];
+        if (candidate == null || !OverlayFilter.white(colours[i])
+            || !OverlayFilter.hasCountBelow(pixels, candidate, grid)) continue;
+        if (references == null) references = at.clone();
+        references[i] = null;
+      }
+      if (references != null) {
+        if (black < 0) black = faceColour(references, colours, false);
+        if (red < 0) red = faceColour(references, colours, true);
+      }
+    }
     if (black < 0 && red < 0) return 0;
     boolean darkFaces = red >= 0 && black >= 0 && lum(red) < 170 && lum(black) < 170;
     boolean colouredFaces =
         red >= 0 && black >= 0 && !OverlayFilter.white(red) && !OverlayFilter.white(black);
-    OverlayFilter.Pixels pixels = new OverlayFilter.Pixels(board);
-    BitSet controls = OverlayFilter.socialButtons(pixels, grid);
     if (darkFaces) review.or(controls);
     for (int i = 0; i < 90; i++)
       if (at[i] != null) {
@@ -1277,6 +1311,34 @@ final class Detector implements AutoCloseable {
           removed++;
         }
       }
+    // A photograph reader may try to add back a toolbar icon under a different label.
+    // For missing edge pieces, preserve the visual evidence for the second pass.
+    if (!controls.isEmpty() && black >= 0 && red >= 0) {
+      for (int i = 0; i < 90; i++) {
+        int file = i % 9;
+        if (file != 0 && file != 8 || cells[i / 9][file] != ' ') continue;
+        if (controls.get(i)) {
+          overlayConflicts.set(i);
+          overlayConflicts.set(i + 90);
+        } else {
+          float dx = grid.w / 8, dy = grid.h / 9;
+          float cx = grid.cx + (file-4)*dx, cy = grid.cy + (i / 9-4.5f)*dy;
+          int blackPixels = 0, redPixels = 0, samples = 0;
+          for (int y = -4; y <= 4; y++)
+            for (int x = -4; x <= 4; x++) {
+              if (x*x + y*y > 16) continue;
+              int px = Math.round(cx + .09f*x*dx), py = Math.round(cy + .09f*y*dy);
+              if (px < 0 || px >= pixels.width() || py < 0 || py >= pixels.height()) continue;
+              int colour = pixels.get(px, py);
+              if (colourDistance(colour, black) < 50) blackPixels++;
+              if (colourDistance(colour, red) < 50) redPixels++;
+              samples++;
+            }
+          if (samples >= 36 && blackPixels * 8 < samples) overlayConflicts.set(i);
+          if (samples >= 36 && redPixels * 8 < samples) overlayConflicts.set(i + 90);
+        }
+      }
+    }
     return removed - OverlayGlyphs.recover(pixels, grid, at, cells, controls, review);
   }
 
