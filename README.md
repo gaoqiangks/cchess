@@ -2,7 +2,7 @@
 
 本项目移植自 **sojourners 的 TCHESS V2.0**，是供学习、对弈和复盘使用的非官方安卓版。支持从相册识别局面、手动摆子、引擎分析和棋谱管理。适用于 Android 8.0 及以上的 ARM64 手机和 x86_64 设备。[TCHESS 原项目](https://github.com/sojourners/public-Xiangqi) · [本次移植所用的上游版本](https://github.com/sojourners/public-Xiangqi/tree/3f2bfa8373d171509987aaa91f9b6f38efa998f5)
 
-**[下载 cchess 安卓版 0.2.26](https://github.com/gaoqiangks/cchess/releases/download/v0.2.26/cchess-Android-0.2.26.apk)** · [最新版本说明与源码](https://github.com/gaoqiangks/cchess/releases/latest)
+**[下载 cchess 安卓版 0.2.27](https://github.com/gaoqiangks/cchess/releases/download/v0.2.27/cchess-Android-0.2.27.apk)** · [最新版本说明与源码](https://github.com/gaoqiangks/cchess/releases/latest)
 
 安装后即可离线识图、摆子、同机双人对弈和管理棋谱。与电脑对弈或分析局面，需要先导入一次皮卡鱼官方棋力权重。[首次安装皮卡鱼棋力权重](#首次安装皮卡鱼棋力权重) · [来源与许可](#来源与许可)
 
@@ -68,6 +68,10 @@ Linux 或 macOS 可使用 `./gradlew`。调试包在 `app/build/outputs/apk/debu
 | `app/src/androidTest/` | 真正运行在 Android 上的棋规、棋谱、识图、引擎及操作流程测试 |
 
 重编引擎可安装 NDK r28c（28.2.13676358），设置 `ANDROID_HOME` 后运行 `python tools/build_engines.py`。只重编某架构可附加 `arm64-v8a` 或 `x86_64`。修改外部引擎包清单后的重编命令是 `python tools/build_pack_template.py`。
+
+### 版本交付
+
+每个 cchess 安卓版本通过验证后，用项目发布密钥签名，交付同一份 `cchess-Android-<版本>.apk`。在本地项目的 `chatgpt_temporaryfolder/cchess-<版本>/` 中保留安装包，交付时提供本地文件链接。同时在 GitHub Releases 发布对应的 `v<版本>`，验证公开下载的 APK 与本地 APK 的 SHA-256 一致，并更新仓库首页的下载链接。
 
 ## 测试
 
