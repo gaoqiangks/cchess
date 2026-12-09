@@ -9,15 +9,19 @@ import java.util.*;
 final class ChartView extends View {
   private final List<ManualRecord> line;
   private final int ply;
+  private final boolean redPerspective;
   private final java.util.function.IntConsumer jump;
   private final Paint p = new Paint(1);
 
-  ChartView(Context c, List<ManualRecord> line, int ply, java.util.function.IntConsumer jump) {
+  ChartView(Context c, List<ManualRecord> line, int ply, boolean redPerspective,
+      java.util.function.IntConsumer jump) {
     super(c);
     this.line = line;
     this.ply = ply;
+    this.redPerspective = redPerspective;
     this.jump = jump;
-    setContentDescription("局势图，点按可跳转到棋步");
+    setBackgroundColor(Ui.scoreBackdrop(redPerspective));
+    setContentDescription((redPerspective ? "红方" : "黑方") + "局势图，向上表示我方占优，点按可跳转到棋步");
     setClickable(true);
   }
 
@@ -31,11 +35,13 @@ final class ChartView extends View {
     p.setStrokeWidth(2);
     c.drawLine(32, mid, getWidth() - 32, mid, p);
     p.setTextSize(Math.max(17, h / 12));
-    p.setColor(Ui.MUTED);
-    c.drawText("红优", 8, p.getTextSize() + 2, p);
-    c.drawText("黑优", 8, h - 4, p);
+    int scoreColor = Ui.scoreColor(redPerspective);
+    p.setColor(scoreColor);
+    c.drawText(redPerspective ? "红优" : "黑优", 8, p.getTextSize() + 2, p);
+    c.drawText(redPerspective ? "红劣" : "黑劣", 8, h - 4, p);
     p.setColor(0x60677d70);
     c.drawLine(px(ply), 0, px(ply), h, p);
+    p.setColor(scoreColor);
     boolean prev = false;
     float lx = 0, ly = 0;
     for (int i = 0; i < line.size(); i++) {
@@ -44,11 +50,10 @@ final class ChartView extends View {
         prev = false;
         continue;
       }
-      float x = px(i), y = mid - (float) Math.tanh(s / 500.0) * h * .43f;
-      p.setColor(Ui.GREEN);
+      double relativeScore = redPerspective ? s.doubleValue() : -s.doubleValue();
+      float x = px(i), y = mid - (float) Math.tanh(relativeScore / 500.0) * h * .43f;
       p.setStrokeWidth(3);
       if (prev) c.drawLine(lx, ly, x, y, p);
-      p.setColor(i == ply ? Ui.ACCENT : Ui.GREEN);
       c.drawCircle(x, y, i == ply ? 6 : 3, p);
       lx = x;
       ly = y;

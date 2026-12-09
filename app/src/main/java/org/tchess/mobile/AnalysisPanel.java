@@ -2,6 +2,7 @@ package org.tchess.mobile;
 
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
@@ -67,25 +68,10 @@ final class AnalysisPanel extends ScrollView {
     return nps >= 1000 ? String.format(Locale.ROOT, "%.2fK", nps / 1000d) : String.valueOf(nps);
   }
 
-  private String metrics(Engine.Info info, boolean multiple) {
-    Integer red = info.redScore(a.game.pos().red);
-    String advantage =
-        red == null
-            ? ""
-            : info.mate
-                ? MainActivity.score(red)
-                : red == 0 ? "均势" : (red > 0 ? "红优" : "黑优") + Math.abs(red);
-    String score = red == null ? "—" : info.mate ? MainActivity.score(red) : String.valueOf(red);
-    return String.format(
-            Locale.ROOT,
-            "%s深度:%d 分数:%s NPS:%s 时间:%.2f秒 %s",
-            multiple ? "线路" + info.line + "  " : "",
-            info.depth,
-            score,
-            rate(info.nps),
-            info.time / 1000d,
-            advantage)
-        .trim();
+  private CharSequence metrics(Engine.Info info, boolean multiple) {
+    String prefix = multiple ? "线路" + info.line + "  " : "";
+    return TextUtils.concat(prefix + "深度:" + info.depth + " 分数:", a.liveScore(info),
+        String.format(Locale.ROOT, " NPS:%s 时间:%.2f秒", rate(info.nps), info.time / 1000d));
   }
 
   private final class Line {

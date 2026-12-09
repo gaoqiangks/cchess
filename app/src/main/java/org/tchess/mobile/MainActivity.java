@@ -10,6 +10,11 @@ import android.graphics.Typeface;
 import android.media.*;
 import android.net.Uri;
 import android.os.*;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.TextUtils;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
 import android.view.*;
 import android.widget.*;
 import com.sojourners.chess.model.*;
@@ -523,10 +528,10 @@ public final class MainActivity extends Activity {
             + turn
             + (game.pos().checked() ? "应将" : "行棋")
             + (thinking ? "  ·  计算中" : paused && !analysis ? "  ·  已暂停" : ""));
-    String s = message.isEmpty() ? modeText() + "  ·  第 " + game.pos().round + " 回合" : message;
+    CharSequence s = message.isEmpty() ? modeText() + "  ·  第 " + game.pos().round + " 回合" : message;
     Engine.Info info = lines.get(1);
     if (thinking && info != null && info.depth > 0)
-      s = "深度 " + info.depth + "   " + score(info.redScore(game.pos().red));
+      s = TextUtils.concat("深度 " + info.depth + "   ", liveScore(info));
     summary.setSingleLine(true);
     summary.setMaxWidth(ui.d(205));
     summary.setText(prefs.flag("status", true) ? s : "");
@@ -588,7 +593,7 @@ public final class MainActivity extends Activity {
       ui.rowButton(row, "返回棋步", false, () -> switchTab(0));
       ui.rowButton(row, scoring ? "停止打分" : "逐着打分", false, this::scoreLine);
       content.addView(
-          new ChartView(this, game.line(), game.ply(), this::browse),
+          new ChartView(this, game.line(), game.ply(), redPerspective(), this::browse),
           new LinearLayout.LayoutParams(-1, 0, 1));
       return;
     }
@@ -714,9 +719,10 @@ public final class MainActivity extends Activity {
                   continue;
                 }
                 ManualRecord m = line.get(ply);
-                String label = m.getCnMove() == null ? m.getMove() : m.getCnMove();
-                if (!compact && m.getScore() != null) label += "  " + score(m.getScore());
-                if (m.getRemark() != null && !m.getRemark().isEmpty()) label += "  ✎";
+                CharSequence label = m.getCnMove() == null ? m.getMove() : m.getCnMove();
+                if (!compact && m.getScore() != null)
+                  label = TextUtils.concat(label, "  ", scoreLabel(m.getScore()));
+                if (m.getRemark() != null && !m.getRemark().isEmpty()) label = TextUtils.concat(label, "  ✎");
                 TextView t = ui.label(label, 15, ply == game.ply() ? Ui.GREEN : Ui.INK);
                 t.setGravity(Gravity.CENTER);
                 t.setSingleLine();
@@ -740,11 +746,33 @@ public final class MainActivity extends Activity {
       list.setSelection(Math.max(0, (game.ply() + (blackFirst ? 1 : 0) + 1) / 2 - 1));
   }
 
-  static String score(Integer s) {
-    if (s == null) return "—";
-    if (Math.abs(s) > 29000)
-      return (s >= 0 ? "红" : "黑") + "杀 " + (30000 - Math.min(30000, Math.abs(s)));
-    return (s > 0 ? "+" : "") + s;
+  boolean redPerspective() {
+    return !board.flipped;
+  }
+
+  CharSequence liveScore(Engine.Info info) {
+    return scoreLabel(info.redScore(game.pos().red), info.mate);
+  }
+
+  CharSequence scoreLabel(Integer redScore) {
+    // ManualRecord stores red-relative scores, including an encoded mate distance.
+    return scoreLabel(redScore, redScore != null && Math.abs((long) redScore) >= 29000);
+  }
+
+  private CharSequence scoreLabel(Integer redScore, boolean mate) {
+    if (redScore == null) return "—";
+    boolean red = redPerspective();
+    long relative = red ? redScore.longValue() : -redScore.longValue();
+    String side = red ? "红" : "黑";
+    String text = mate
+        ? side + (relative >= 0 ? "方杀" : "方被杀") + (30000 - Math.min(30000, Math.abs(relative))) + "步"
+        : side + "优" + relative;
+    SpannableString label = new SpannableString(text);
+    label.setSpan(new ForegroundColorSpan(Ui.scoreColor(red)), 0, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    int backdrop = Ui.scoreBackdrop(red);
+    if (backdrop != Color.TRANSPARENT)
+      label.setSpan(new BackgroundColorSpan(backdrop), 0, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    return label;
   }
 
   private boolean engineSide() {
@@ -1545,6 +1573,10 @@ public final class MainActivity extends Activity {
     if (editing && imageViewFlipped != null) imageViewFlipped = board.flipped;
     else prefs.set("flip", board.flipped);
     board.invalidate();
+    if (!editing) {
+      updateStatus();
+      if (tab != 2) drawPanel();
+    }
   }
 
   android.content.ClipboardManager clip() {

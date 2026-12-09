@@ -45,7 +45,15 @@ final class Ui {
     return l;
   }
 
-  TextView label(String s, int size, int color) {
+  static int scoreColor(boolean red) {
+    return red ? (PAPER == 0xff19251f ? 0xffffa79a : 0xffbd3029) : 0xff202020;
+  }
+
+  static int scoreBackdrop(boolean red) {
+    return !red && PAPER == 0xff19251f ? 0xffe6eae7 : android.graphics.Color.TRANSPARENT;
+  }
+
+  TextView label(CharSequence s, int size, int color) {
     TextView t = new TextView(a);
     t.setText(s);
     t.setTextSize(size);

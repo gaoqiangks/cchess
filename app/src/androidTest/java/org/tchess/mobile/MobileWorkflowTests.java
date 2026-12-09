@@ -9,6 +9,8 @@ import android.graphics.drawable.AdaptiveIconDrawable;
 import android.net.Uri;
 import android.os.*;
 import android.test.InstrumentationTestCase;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.view.*;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
@@ -151,6 +153,86 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
           a.pickMode(MainActivity.Mode.HUMAN_RED);
           return true;
         });
+  }
+
+  private void assertScoreText(String prefix, String label, int color) {
+    View root = a.getWindow().getDecorView();
+    TextView t = (TextView) find(root, v -> v instanceof TextView
+        && ((TextView) v).getText().toString().startsWith(prefix));
+    assertNotNull(prefix, t);
+    CharSequence text = t.getText();
+    int start = text.toString().indexOf(label);
+    assertTrue(text.toString(), start >= 0 && text instanceof Spanned);
+    Spanned styled = (Spanned) text;
+    ForegroundColorSpan[] spans = styled.getSpans(start, start + label.length(), ForegroundColorSpan.class);
+    assertEquals(1, spans.length);
+    assertEquals(color, spans[0].getForegroundColor());
+    assertTrue(styled.getSpanStart(spans[0]) <= start);
+    assertTrue(styled.getSpanEnd(spans[0]) >= start + label.length());
+  }
+
+  @SuppressWarnings("unchecked")
+  public void testScoresFollowBoardBottomForEitherTurn() throws Exception {
+    initial();
+    ui(() -> {
+      a.stopEngineAndPlayback();
+      a.prefs.set("status", true);
+      // Supply a deterministic UCI line while exercising the real status and analysis views.
+      java.lang.reflect.Field field = MainActivity.class.getDeclaredField("lines");
+      field.setAccessible(true);
+      java.util.Map<Integer, Engine.Info> lines = (java.util.Map<Integer, Engine.Info>) field.get(a);
+      java.lang.reflect.Field thinking = MainActivity.class.getDeclaredField("thinking");
+      thinking.setAccessible(true);
+      thinking.setBoolean(a, true);
+      try {
+        for (int turn = 0; turn < 2; turn++) {
+          if (turn == 1) assertTrue(a.game.play("h2e2"));
+          for (int cp : new int[] {100, -100, 0}) {
+            lines.put(1, Engine.Info.parse("info depth 7 score cp " + cp));
+            assertTrue(text(a.getWindow().getDecorView(), "分析面板").performClick());
+            for (int side = 0; side < 2; side++) {
+              boolean red = side == 0;
+              int relative = (turn == 0) == red ? cp : -cp;
+              String label = (red ? "红优" : "黑优") + relative;
+              assertScoreText("深度 7", label, Ui.scoreColor(red));
+              assertScoreText("深度:7", label, Ui.scoreColor(red));
+              a.flip();
+            }
+          }
+        }
+      } finally {
+        thinking.setBoolean(a, false);
+        lines.clear();
+      }
+      return null;
+    });
+  }
+
+  public void testChartShowsSavedScoreFromBoardBottom() throws Exception {
+    initial();
+    ui(() -> {
+      a.stopEngineAndPlayback();
+      a.game.node().setScore(500);
+      assertTrue(text(a.getWindow().getDecorView(), "导航面板").performClick());
+      assertTrue(text(a.getWindow().getDecorView(), "局势图").performClick());
+      for (boolean red : new boolean[] {true, false}) {
+        ChartView chart = (ChartView) find(a.getWindow().getDecorView(), v -> v instanceof ChartView);
+        assertNotNull(chart);
+        assertTrue(chart.getContentDescription().toString().startsWith(red ? "红方" : "黑方"));
+        chart.layout(0, 0, 320, 200);
+        Bitmap image = Bitmap.createBitmap(320, 200, Bitmap.Config.ARGB_8888);
+        try {
+          chart.draw(new Canvas(image));
+          // The single saved point sits about 66 pixels above or below the zero axis.
+          assertEquals(Ui.scoreColor(red), image.getPixel(32, red ? 34 : 166));
+        } finally {
+          image.recycle();
+        }
+        a.flip();
+      }
+      assertEquals(Integer.valueOf(500), a.game.node().getScore());
+      return null;
+    });
   }
 
   public void testTouchPlayStudyPlaybackAndRecovery() throws Exception {
