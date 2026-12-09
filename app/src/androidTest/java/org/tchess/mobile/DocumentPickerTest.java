@@ -65,9 +65,12 @@ public class DocumentPickerTest extends InstrumentationTestCase {
             || Intent.ACTION_PICK.equals(action));
     assertEquals("image/*", intent.getType());
     assertFalse(intent.hasExtra(DocumentsContract.EXTRA_INITIAL_URI));
-    if (android.os.Build.VERSION.SDK_INT >= 35 && MediaStore.ACTION_PICK_IMAGES.equals(action)) {
-      assertEquals(MediaStore.PICK_IMAGES_TAB_ALBUMS,
+    if (MediaStore.ACTION_PICK_IMAGES.equals(action)) {
+      assertEquals(MediaStore.PICK_IMAGES_TAB_IMAGES,
           intent.getIntExtra(MediaStore.EXTRA_PICK_IMAGES_LAUNCH_TAB, -1));
+    } else if ("androidx.activity.result.contract.action.PICK_IMAGES".equals(action)) {
+      assertEquals(MediaStore.PICK_IMAGES_TAB_IMAGES,
+          intent.getIntExtra("androidx.activity.result.contract.extra.PICK_IMAGES_LAUNCH_TAB", -1));
     }
   }
 

@@ -29,6 +29,40 @@ final class OverlayFilter {
     {.447, -.894}
   };
 
+  // Black/gray overlays attenuate all channels. Relative red chroma retains the
+  // printed strokes even when the light and shaded halves of the face disagree.
+  static Bitmap redInkFace(Bitmap source, Detector.Box face) {
+    float rx = face.w * .41f, ry = face.h * .41f;
+    int left = (int) Math.floor(face.cx - rx), top = (int) Math.floor(face.cy - ry);
+    int w = (int) Math.ceil(face.cx + rx) - left, h = (int) Math.ceil(face.cy + ry) - top;
+    if (w < 8 || h < 8 || left < 0 || top < 0
+        || left + w > source.getWidth() || top + h > source.getHeight()) return null;
+    int[] pixels = new int[w * h];
+    source.getPixels(pixels, 0, w, left, top, w, h);
+    int strokes = 0, light = 0, total = 0;
+    for (int y = 0; y < h; y++) {
+      float dy = (top + y - face.cy) / ry;
+      for (int x = 0; x < w; x++) {
+        float dx = (left + x - face.cx) / rx;
+        if (dx * dx + dy * dy > 1f) continue;
+        int i = y * w + x, rgb = pixels[i];
+        int r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
+        int excess = r - Math.max(g, b);
+        if (excess >= 18 && excess > r * .30f) strokes++;
+        if (Math.min(r, Math.min(g, b)) >= 145 && Math.max(r, Math.max(g, b))
+            - Math.min(r, Math.min(g, b)) <= 42) light++;
+        total++;
+        float ink = Math.min(1f, Math.max(0f, (excess - 4) * 1.4f / (r + 2)));
+        pixels[i] = android.graphics.Color.rgb(Math.round(242 - 126 * ink),
+            Math.round(241 - 233 * ink), Math.round(239 - 239 * ink));
+      }
+    }
+    if (strokes < total * .06f || strokes > total * .50f || light < total * .12f) return null;
+    Bitmap ink = source.copy(Bitmap.Config.ARGB_8888, true);
+    ink.setPixels(pixels, 0, w, left, top, w, h);
+    return ink;
+  }
+
   static Bitmap withoutArrows(Bitmap source, float cell) {
     int w = source.getWidth(), h = source.getHeight(), n = w * h;
     int[] rgb = new int[n];

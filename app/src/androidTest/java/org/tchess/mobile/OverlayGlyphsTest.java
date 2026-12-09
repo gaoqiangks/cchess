@@ -86,6 +86,41 @@ public class OverlayGlyphsTest extends InstrumentationTestCase {
     assertEquals('N', cells[6][8]);
   }
 
+  public void testDarkCaptionPreservesRedStrokesOnBothSides() {
+    Detector.Box face = new Detector.Box('k', 130, 130, 72, 72, .96f);
+    paint.setColor(Color.WHITE);
+    canvas.drawCircle(130, 130, 35, paint);
+    paint.setColor(Color.rgb(150, 15, 15));
+    canvas.drawRect(114, 121, 145, 126, paint);
+    canvas.drawRect(125, 114, 130, 144, paint);
+    paint.setColor(Color.argb(160, 0, 0, 0));
+    canvas.drawRect(130, 90, 230, 175, paint);
+    Bitmap ink = OverlayFilter.redInkFace(image, face);
+    assertNotNull(ink);
+    try {
+      assertTrue(Color.green(ink.getPixel(118, 123)) < 40);
+      assertTrue(Color.green(ink.getPixel(140, 123)) < 40);
+      assertTrue(Color.green(ink.getPixel(140, 137)) > 200);
+      assertEquals(image.getPixel(162, 130), ink.getPixel(162, 130));
+    } finally {
+      ink.recycle();
+    }
+  }
+
+  public void testBlackCounterAndSolidRedButtonDoNotSupplyRedInk() {
+    Detector.Box face = new Detector.Box('k', 130, 130, 72, 72, .96f);
+    paint.setColor(Color.BLACK);
+    canvas.drawCircle(130, 130, 35, paint);
+    paint.setColor(Color.WHITE);
+    canvas.drawText("將", 130, 147, paint);
+    assertNull(OverlayFilter.redInkFace(image, face));
+    paint.setColor(Color.RED);
+    canvas.drawCircle(130, 130, 35, paint);
+    paint.setColor(Color.WHITE);
+    canvas.drawRect(123, 128, 137, 132, paint);
+    assertNull(OverlayFilter.redInkFace(image, face));
+  }
+
   private int recover() {
     return OverlayGlyphs.recover(new OverlayFilter.Pixels(image), grid, boxes, cells, controls, review);
   }

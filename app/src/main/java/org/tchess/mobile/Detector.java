@@ -811,7 +811,7 @@ final class Detector implements AutoCloseable {
       BitSet review = new BitSet(90);
       Box[] recognised = new Box[90];
       BitSet[] glyphPeers = null;
-      int pieces = 0, generals = 0;
+      int pieces = 0, generals = 0, blackGenerals = 0;
       boolean palace = false;
       for (int i = 0; i < 90; i++) {
         Box third = cleaned == null ? null : cleaned[i];
@@ -833,6 +833,7 @@ final class Detector implements AutoCloseable {
         pieces++;
         if (Character.toLowerCase(chosen.piece) == 'k') {
           generals++;
+          if (chosen.piece == 'k') blackGenerals++;
           if (x >= 3 && x <= 5 && (y <= 2 || y >= 7)) palace = true;
         }
         if (chosen.score < .73f
@@ -842,6 +843,25 @@ final class Detector implements AutoCloseable {
       }
       BitSet overlayConflicts = new BitSet(180);
       int rejected = discardBadges(crop, board, recognised, position, review, overlayConflicts);
+      if (generals == blackGenerals && (generals == 1 || generals == 2)) {
+        Box[] candidates = recognised;
+        if (generals == 1) {
+          candidates = recognised.clone();
+          for (int i = 0; i < candidates.length; i++) {
+            if (candidates[i] == null && z[i] != null && z[i].piece == 'k' && agrees(a[i], z[i]))
+              candidates[i] = stronger(a[i], z[i]);
+          }
+        }
+        int red = verifyGeneralInk(crop, board, candidates, position);
+        if (red >= 0) {
+          if (recognised[red] == null) {
+            pieces++;
+            generals++;
+          } else if (position[red / 9][red % 9] == ' ') rejected--;
+          position[red / 9][red % 9] = 'K';
+          review.set(red);
+        }
+      }
       boolean unreadable =
           pieces == rejected
               || ((pieces - rejected < 4 || !palace || generals > 2)
@@ -895,6 +915,41 @@ final class Detector implements AutoCloseable {
             q.piece, (q.cx - l) * sx, (q.cy - t) * sy, q.w * sx, q.h * sy, q.score, q.knightScore);
     b.candidates = q.candidates;
     return b;
+  }
+
+  // A dark translucent control can make a white counter look like a black general.
+  // Re-read its visible red strokes only when both palaces were assigned black generals.
+  private int verifyGeneralInk(Bitmap crop, Box grid, Box[] boxes, char[][] position)
+      throws Exception {
+    int upper = -1, lower = -1;
+    for (int i = 0; i < boxes.length; i++) {
+      Box q = boxes[i];
+      if (q == null) continue;
+      if (q.piece != 'k') continue;
+      if (Position.canStand('k', i) && upper < 0) upper = i;
+      else if (Position.canStand('K', i) && lower < 0) lower = i;
+      else return -1;
+    }
+    if (upper < 0 || lower < 0) return -1;
+    int confirmed = -1;
+    for (int cell : new int[] {upper, lower}) {
+      int other = cell == upper ? lower : upper;
+      if (position[other / 9][other % 9] != 'k') continue;
+      char current = position[cell / 9][cell % 9];
+      if (current != 'k' && current != ' ') continue;
+      Bitmap ink = OverlayFilter.redInkFace(crop, boxes[cell]);
+      if (ink == null) continue;
+      try {
+        Box read = squares(detect(ink), grid)[cell];
+        if (read != null && read.piece == 'K' && read.score >= .85f) {
+          if (confirmed >= 0) return -1;
+          confirmed = cell;
+        }
+      } finally {
+        ink.recycle();
+      }
+    }
+    return confirmed;
   }
 
   private Recognition refineDiscs(Bitmap image, Box[] disks, Recognition initial) throws Exception {

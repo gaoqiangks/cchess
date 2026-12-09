@@ -109,12 +109,13 @@ final class DocumentActions {
 
   private void openAlbum() {
     Intent photos = new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*");
-    // This optional extra is ignored by photo pickers without album-tab support.
-    photos.putExtra(MediaStore.EXTRA_PICK_IMAGES_LAUNCH_TAB, MediaStore.PICK_IMAGES_TAB_ALBUMS);
+    photos.putExtra(MediaStore.EXTRA_PICK_IMAGES_LAUNCH_TAB, MediaStore.PICK_IMAGES_TAB_IMAGES);
     if (startAlbum(photos)) return;
 
     PackageManager pm = a.getPackageManager();
     Intent backport = new Intent("androidx.activity.result.contract.action.PICK_IMAGES");
+    backport.putExtra("androidx.activity.result.contract.extra.PICK_IMAGES_LAUNCH_TAB",
+        MediaStore.PICK_IMAGES_TAB_IMAGES);
     ResolveInfo picker = pm.resolveActivity(
         backport, PackageManager.MATCH_DEFAULT_ONLY | PackageManager.MATCH_SYSTEM_ONLY);
     if (picker != null && startAlbum(backport.setClassName(picker.activityInfo.packageName,
