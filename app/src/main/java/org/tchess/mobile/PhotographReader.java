@@ -196,7 +196,7 @@ final class PhotographReader implements AutoCloseable {
     return first;
   }
 
-  private float[][] scores(Bitmap src, float[] q) throws Exception {
+  private float[][] scores(Bitmap src, float[] q, BitSet rims) throws Exception {
     int w = 9 * STEP, h = 10 * STEP;
     Matrix m = new Matrix();
     if (!m.setPolyToPoly(q, 0, DEST, 0, 4)) return null;
@@ -247,6 +247,7 @@ final class PhotographReader implements AutoCloseable {
     int count = 0;
     for (int i = 0; i < 90; i++) {
       if (best(p[i]) == 0 || !DiscCenter.recenter(tiles, i * 3 * AREA, centered)) continue;
+      rims.set(i);
       System.arraycopy(centered, i * 3 * AREA, centered, count * 3 * AREA, 3 * AREA);
       indices[count++] = i;
     }
@@ -335,7 +336,7 @@ final class PhotographReader implements AutoCloseable {
     return k;
   }
 
-  private static Reading interpret(float[][] p, float grid, Detector.Recognition prior) {
+  private static Reading interpret(float[][] p, float grid, Detector.Recognition prior, BitSet rims) {
     BitSet uncertain = new BitSet(90);
     float confidence = 0;
     int visible = 0, red = 0, black = 0, similar = 0;
@@ -377,6 +378,7 @@ final class PhotographReader implements AutoCloseable {
           int j = dir == 0 ? i : 89 - i;
           char prev = prior.board[j / 9][j % 9];
           if (prev == ' ' || !Position.canStand(prev, j)) continue;
+          rims.clear(i); // A prior on the same grid already named this counter.
           int k = LayoutCandidates.LABELS.indexOf(prev);
           // Preserve independent confirming evidence; a strong contradictory glyph wins.
           float top = p[i][classes[i]];
@@ -394,6 +396,8 @@ final class PhotographReader implements AutoCloseable {
     }
     Detector.Recognition initial = Detector.oriented(cells, uncertain);
     Detector.Recognition result = LayoutCandidates.resolve(p, initial);
+    if (!rims.isEmpty() && (prior == null || !prior.playable() && similar >= 5))
+      result = LayoutCandidates.completeUnreadDisc(p, rims, result);
     Reading reading = new Reading();
     reading.result = result;
     reading.merit =
@@ -452,8 +456,12 @@ final class PhotographReader implements AutoCloseable {
     int tested = 0;
     for (PhotographGrid grid : grids) {
       if (tested++ >= limit || grid.strength < grids.get(0).strength * .60f) break;
-      float[][] p = scores(image, grid.corners);
-      Reading r = p == null ? null : interpret(p, grid.strength, prior);
+      BitSet rims = new BitSet(90);
+      float[][] p = scores(image, grid.corners, rims);
+      for (int i = 0; i < grid.corners.length; i += 2)
+        if (grid.corners[i] < 0 || grid.corners[i] >= image.getWidth()
+            || grid.corners[i + 1] < 0 || grid.corners[i + 1] >= image.getHeight()) rims.clear();
+      Reading r = p == null ? null : interpret(p, grid.strength, prior, rims);
       if (r != null && (best == null || r.merit > best.merit)) best = r;
       if (r != null && r.result.playable() && (legal == null || r.merit > legal.merit)) legal = r;
     }

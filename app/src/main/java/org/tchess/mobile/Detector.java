@@ -191,6 +191,7 @@ final class Detector implements AutoCloseable {
     Recognition bookCorrection;
     boolean sideBySide;
     boolean partial;
+    boolean inferredGeneral;
     BitSet[] glyphPeers;
     BitSet overlayConflicts;  // Image coordinates, black cells 0..89 and red cells 90..179.
 
@@ -276,6 +277,7 @@ final class Detector implements AutoCloseable {
       return recovered.partial ? completePhotograph(image, recovered) : recovered;
     Recognition printed = printedDiagrams.read(image);
     if (printed != null) {
+      if (printed.inferredGeneral) return printed;
       if (!printed.playable() && !digitalPalette(image) && PhotoPlanes.textured(image))
         return completePhotograph(image, printed);
       return crossCheckDigitalDiagram(image, printed);
@@ -289,6 +291,7 @@ final class Detector implements AutoCloseable {
       missing = e;
     }
     if (initial != null) {
+      if (initial.inferredGeneral) return initial;
       initial = crossCheckDigitalDiagram(image, initial);
       if (initial.legalTurns != 0) {
         if (initial.alternative == null && !digitalPalette(image) && PhotoPlanes.textured(image))
@@ -301,7 +304,8 @@ final class Detector implements AutoCloseable {
     float aspect = (float) image.getWidth() / image.getHeight();
     if (aspect > .4f && aspect < 3.2f && PhotoPlanes.textured(image)) {
       Recognition photo = full.isEmpty() ? null : photograph(image, full, initial);
-      if (photo != null && photo.legalTurns != 0) return completePhotograph(image, photo);
+      if (photo != null && (photo.inferredGeneral || photo.legalTurns != 0))
+        return completePhotograph(image, photo);
       if (initial == null || photo != null && oppositePalaces(photo.board)) initial = photo;
       Recognition plane = photographed.read(image, initial);
       if (plane != null
@@ -393,7 +397,8 @@ final class Detector implements AutoCloseable {
   }
 
   private Recognition completePhotograph(Bitmap image, Recognition previous) {
-    if (rakuPhotograph == null || previous != null && previous.alternative != null) return previous;
+    if (rakuPhotograph == null || previous != null
+        && (previous.alternative != null || previous.inferredGeneral)) return previous;
     try {
       RakuXqPhotoReader.Result detected = rakuPhotograph.readPhotograph(image, 0);
       if (detected == null) return previous;
@@ -644,7 +649,11 @@ final class Detector implements AutoCloseable {
   }
 
   private static Recognition originalView(Recognition r, int angle) {
-    return angle == 180 ? new Recognition(r.board, r.review, !r.imageFlipped) : r;
+    if (angle != 180) return r;
+    Recognition result = new Recognition(r.board, r.review, !r.imageFlipped);
+    result.partial = r.partial;
+    result.inferredGeneral = r.inferredGeneral;
+    return result;
   }
 
   // On physical sets the opposing player may face their own characters towards them. Recognise
@@ -810,6 +819,7 @@ final class Detector implements AutoCloseable {
       char[][] position = Position.empty();
       BitSet review = new BitSet(90);
       Box[] recognised = new Box[90];
+      BitSet unknown = new BitSet(), redUnknown = new BitSet(), blackUnknown = new BitSet();
       BitSet[] glyphPeers = null;
       int pieces = 0, generals = 0, blackGenerals = 0;
       boolean palace = false;
@@ -818,7 +828,8 @@ final class Detector implements AutoCloseable {
         recognised[i] = choose(a[i], z[i], third);
       }
       if (refined != null || visibleGrid(crop, board)) {
-        glyphPeers = readDetails(image, board, l, t, sx, sy, a, z, cleaned, recognised);
+        glyphPeers = readDetails(image, board, l, t, sx, sy, a, z, cleaned, recognised,
+            unknown, redUnknown, blackUnknown);
       }
       for (int i = 0; i < 90; i++) {
         Box third = cleaned == null ? null : cleaned[i];
@@ -868,8 +879,41 @@ final class Detector implements AutoCloseable {
                   && !visibleGrid(crop, board)
                   && !confirmedDiagram(first, refined, a, z, position));
       boolean incomplete = generals == 1 && pieces - rejected <= 8 && first.score >= .95f;
+      Box[] discs = unreadable || incomplete ? PhysicalDiagram.locate(image, first, full) : null;
+      if (missingGeneral(position)) {
+        // Circle centres on a photographed board are independent of the classifier's
+        // glyph score. Use them only when both grids agree on the visible pieces.
+        boolean aligned = discs != null;
+        for (int i = 0; aligned && i < 90; i++)
+          if (position[i / 9][i % 9] != ' ' && discs[i] == null) aligned = false;
+        if (aligned) {
+          for (int i = 0; i < 90; i++) {
+            if (discs[i] != null && position[i / 9][i % 9] == ' ') unknown.set(i);
+          }
+        }
+        char[][] labels = Position.copy(position);
+        for (int i = 0; i < recognised.length; i++) {
+          char label = labels[i / 9][i % 9];
+          if (recognised[i] != null && label != ' ' && Character.toLowerCase(label) != 'k'
+              && blankCounterFace(crop, recognised[i])) labels[i / 9][i % 9] = ' ';
+        }
+        CounterRims.find(crop, board, recognised, labels, unknown, redUnknown, blackUnknown);
+        for (int i = unknown.nextSetBit(0); i >= 0; i = unknown.nextSetBit(i + 1)) {
+          if (labels[i / 9][i % 9] != ' '
+              || overlayConflicts.get(i) && overlayConflicts.get(i + 90)) unknown.clear(i);
+        }
+        if (unknown.cardinality() == 1) {
+          // Only the independently verified unknown may be changed. Restore every
+          // other label even if the face looked blank in this crop.
+          int cell = unknown.nextSetBit(0);
+          labels = Position.copy(position);
+          labels[cell / 9][cell % 9] = ' ';
+          Recognition draft = new Recognition(labels, review, false);
+          Recognition completed = PalaceGenerals.complete(draft, unknown, redUnknown, blackUnknown);
+          if (completed != draft) return completed;
+        }
+      }
       if (unreadable || incomplete) {
-        Box[] discs = PhysicalDiagram.locate(image, first, full);
         int occupied = 0;
         if (discs != null) for (Box disc : discs) if (disc != null) occupied++;
         char[][] physical = null;
@@ -915,6 +959,39 @@ final class Detector implements AutoCloseable {
             q.piece, (q.cx - l) * sx, (q.cy - t) * sy, q.w * sx, q.h * sy, q.score, q.knightScore);
     b.candidates = q.candidates;
     return b;
+  }
+
+  private static boolean missingGeneral(char[][] cells) {
+    boolean red = false, black = false;
+    for (char[] row : cells)
+      for (char p : row) {
+        if (p == 'K') red = true;
+        else if (p == 'k') black = true;
+        if (red && black) return false;
+      }
+    return true;
+  }
+
+  // Box detectors can label a blank disc from its surroundings. Check each
+  // channel across the glyph area before treating such a label as unreadable.
+  private static boolean blankCounterFace(Bitmap image, Box q) {
+    int[][] channels = new int[3][17 * 17];
+    int count = 0;
+    for (int y = -8; y <= 8; y++)
+      for (int x = -8; x <= 8; x++) {
+        if (x*x + y*y > 64) continue;
+        int px = Math.round(q.cx + x * .039f * q.w), py = Math.round(q.cy + y * .039f * q.h);
+        if (px < 0 || px >= image.getWidth() || py < 0 || py >= image.getHeight()) return false;
+        int rgb = image.getPixel(px, py);
+        for (int channel = 0; channel < 3; channel++)
+          channels[channel][count] = rgb >> (channel * 8) & 255;
+        count++;
+      }
+    for (int[] values : channels) {
+      Arrays.sort(values, 0, count);
+      if (values[count - 1 - count / 40] - values[count / 40] > 18) return false;
+    }
+    return true;
   }
 
   // A dark translucent control can make a white counter look like a black general.
@@ -1046,7 +1123,7 @@ final class Detector implements AutoCloseable {
       Box[] broad,
       Box[] fine,
       Box[] clean,
-      Box[] chosen)
+      Box[] chosen, BitSet unknown, BitSet redUnknown, BitSet blackUnknown)
       throws Exception {
     Box original =
         new Box('0', left + grid.cx / sx, top + grid.cy / sy, grid.w / sx, grid.h / sy, grid.score);
@@ -1111,7 +1188,42 @@ final class Detector implements AutoCloseable {
                           || chosen[i].score >= .85f));
       centres[i] = broad[i] == null ? chosen[i] : broad[i];
     }
-    return BoardGlyphs.refine(image, original, left, top, sx, sy, centres, chosen, trusted, needsGlyph);
+    BitSet[] peers =
+        BoardGlyphs.refine(image, original, left, top, sx, sy, centres, chosen, trusted, needsGlyph);
+    boolean haveRed = false, haveBlack = false;
+    for (Box box : chosen) {
+      if (box == null) continue;
+      if (box.piece == 'K') haveRed = true;
+      if (box.piece == 'k') haveBlack = true;
+    }
+    if (haveRed && haveBlack) return peers;
+    for (int i = 0; i < chosen.length; i++) {
+      if (chosen[i] != null) continue;
+      Box first = broad[i], second = fine[i];
+      if (!sameCounter(first, second)) {
+        first = detail[i];
+        if (first == null || first.score < .65f) continue;
+        int q = tile[i];
+        if (wider[q] == null)
+          wider[q] = detailSquares(image, original, q, .92f, widerKnights[q]);
+        second = wider[q][i];
+        if (!sameCounter(first, second)) continue;
+      }
+      unknown.set(i);
+      if (Math.min(first.score, second.score) >= .78f
+          && Character.isUpperCase(first.piece) == Character.isUpperCase(second.piece)) {
+        (Character.isUpperCase(first.piece) ? redUnknown : blackUnknown).set(i);
+      }
+    }
+    return peers;
+  }
+
+  // The detector draws a piece-sized box on the same intersection at two scales,
+  // even when the two crops do not support the same character.
+  private static boolean sameCounter(Box a, Box b) {
+    return a != null && b != null && Math.min(a.score, b.score) >= .60f
+        && Math.abs(a.cx - b.cx) < .22f * Math.min(a.w, b.w)
+        && Math.abs(a.cy - b.cy) < .22f * Math.min(a.h, b.h);
   }
 
   private Box[] detailSquares(Bitmap image, Box board, int quadrant, float span, Box[] knights)

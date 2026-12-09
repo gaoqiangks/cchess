@@ -148,7 +148,7 @@ final class DiagramGlyphs implements AutoCloseable {
           bottom = Math.max(bottom, j / TILE);
         }
       }
-    if (right - left < 3 || bottom - top < 3) return null;
+    if (right - left < 3 || bottom - top < 3) return new Face(square, side, null);
     float[] features = new float[FEATURES];
     float width = (right - left + 1) / (float) SIZE, height = (bottom - top + 1) / (float) SIZE;
     float total = 0;
@@ -174,7 +174,7 @@ final class DiagramGlyphs implements AutoCloseable {
       features[j] -= mean;
       norm += features[j] * features[j];
     }
-    if (norm < 1) return null;
+    if (norm < 1) return new Face(square, side, null);
     norm = (float) Math.sqrt(norm);
     for (int j = 0; j < FEATURES; j++) features[j] /= norm;
     return new Face(square, side, features);
@@ -236,12 +236,18 @@ final class DiagramGlyphs implements AutoCloseable {
     float[] input = new float[2 * n * FEATURES];
     for (int i = 0; i < n; i++) {
       float[] f = faces.get(i).features;
+      if (f == null) continue;
       System.arraycopy(f, 0, input, i * FEATURES, FEATURES);
       for (int j = 0; j < FEATURES; j++) input[(i + n) * FEATURES + j] = f[FEATURES - j - 1];
     }
     float[] raw = scores(input, 2 * n);
-    Detector.Recognition up = decode(faces, raw, 0);
-    return up != null ? up : decode(faces, raw, n * SYMBOLS.length());
+    Detector.Recognition up = decode(faces, raw, 0, previous);
+    if (up != null && !up.inferredGeneral) return up;
+    Detector.Recognition down = decode(faces, raw, n * SYMBOLS.length(), previous);
+    if (down == null) return up;
+    if (up != null && down.inferredGeneral && !Arrays.deepEquals(up.board, down.board))
+      return null;
+    return down;
   }
 
   private static int best(float[] scores, int skip) {
@@ -251,13 +257,15 @@ final class DiagramGlyphs implements AutoCloseable {
     return best;
   }
 
-  private static Detector.Recognition decode(List<Face> faces, float[] raw, int offset) {
+  private static Detector.Recognition decode(List<Face> faces, float[] raw, int offset,
+      Detector.Recognition previous) {
     int n = faces.size();
     float[][] options = new float[n][7];
     int[] anchor = new int[n];
     Arrays.fill(anchor, -1);
     for (int i = 0; i < n; i++) {
       Face f = faces.get(i);
+      if (f.features == null) continue;
       System.arraycopy(raw, offset + i * 14 + f.side * 7, options[i], 0, 7);
       int first = best(options[i], -1), next = best(options[i], first);
       if (first >= 3
@@ -268,12 +276,13 @@ final class DiagramGlyphs implements AutoCloseable {
     }
     char[][] board = Position.empty();
     BitSet review = new BitSet(90);
+    Face unread = null;
     float quality = 0;
     for (int i = 0; i < n; i++) {
       Face f = faces.get(i);
       // Rooks, horses and cannons often share the same glyph in both armies.
       for (int j = 0; j < n; j++)
-        if (anchor[j] >= 0 && f.side != faces.get(j).side) {
+        if (f.features != null && anchor[j] >= 0 && f.side != faces.get(j).side) {
           float correlation = 0;
           float[] other = faces.get(j).features;
           for (int k = 0; k < FEATURES; k++) correlation += f.features[k] * other[k];
@@ -284,14 +293,28 @@ final class DiagramGlyphs implements AutoCloseable {
       float evidence = options[i][first], margin = evidence - options[i][next];
       // In compressed bold lettering the crossbars of 車/车 and 卒 can coincide.
       boolean rookOrPawn = f.side == 0 && (first == 3 && next == 6 || first == 6 && next == 3);
-      if (evidence < .44f || margin < (rookOrPawn ? .09f : .022f)) return null;
+      if (evidence < .44f || margin < (rookOrPawn ? .09f : .022f)) {
+        if (unread != null || previous != null && previous.playable()) return null;
+        if (previous != null) {
+          int cell = previous.imageFlipped ? 89 - f.square : f.square;
+          if (previous.board[cell / 9][cell % 9] != ' ') return null;
+        }
+        unread = f;
+        continue;
+      }
       if (evidence < .65f || margin < .10f) review.set(f.square);
       quality += evidence;
       board[f.square / 9][f.square % 9] = SYMBOLS.charAt(f.side * 7 + first);
     }
-    if (quality / n < .715f) return null;
+    if (quality / (unread == null ? n : n - 1) < .715f) return null;
     Detector.Recognition result = Detector.oriented(board, review);
-    return result.playable() ? result : null;
+    if (unread == null) return result.playable() ? result : null;
+    int cell = result.imageFlipped ? 89 - unread.square : unread.square;
+    BitSet occupied = new BitSet(90), other = new BitSet(90);
+    occupied.set(cell);
+    Detector.Recognition filled = PalaceGenerals.complete(result, occupied,
+        unread.side == 1 ? occupied : other, unread.side == 0 ? occupied : other);
+    return filled != result && filled.playable() ? filled : null;
   }
 
   @Override

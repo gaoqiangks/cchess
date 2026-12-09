@@ -267,7 +267,8 @@ final class PrintedDiagrams implements AutoCloseable {
       System.arraycopy(data, i * CLASSES + 1 + style * 15, candidates[i], 0, 15);
       candidates[i][0] += data[i * CLASSES];
     }
-    return LayoutCandidates.resolve(candidates, raw);
+    Detector.Recognition reading = LayoutCandidates.resolve(candidates, raw);
+    return LayoutCandidates.completeUnreadDisc(candidates, null, reading);
   }
 
   private static boolean fits(char piece, int square, int top, int[] generals) {
@@ -294,7 +295,7 @@ final class PrintedDiagrams implements AutoCloseable {
     }
   }
 
-  private static float[] tiles(Bitmap src, PrintedGrid g) {
+  static float[] tiles(Bitmap src, PrintedGrid g) {
     float xmin = Float.MAX_VALUE, xmax = -1, ymin = Float.MAX_VALUE, ymax = -1;
     for (int i = 0; i < 90; i++) {
       xmin = Math.min(xmin, g.x[i]);

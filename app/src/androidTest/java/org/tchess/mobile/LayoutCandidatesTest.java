@@ -48,6 +48,28 @@ public class LayoutCandidatesTest extends InstrumentationTestCase {
         LayoutCandidates.resolve(votes(cells), Detector.oriented(cells, new BitSet())).playable());
   }
 
+  public void testPhotographRequiresARimAtTheUnreadPieceInEitherOrientation() {
+    for (boolean flipped : new boolean[]{false, true}) {
+      char[][] board = Position.parse("3k5/4P4/9/9/9/9/9/7cr/9/7R1").cells;
+      char[][] image = flipped ? Position.rotate(board) : board;
+      int cell = flipped ? 89 - 76 : 76;
+      float[][] evidence = votes(image);
+      evidence[cell][0] = .04f;
+      for (char p : new char[]{'B', 'N', 'R', 'C'})
+        evidence[cell][LayoutCandidates.LABELS.indexOf(p)] = .24f;
+      BitSet review = new BitSet(90), rims = new BitSet(90);
+      review.set(cell);
+      Detector.Recognition draft = Detector.oriented(image, review);
+      assertSame(draft, LayoutCandidates.completeUnreadDisc(evidence, rims, draft));
+      rims.set(cell);
+      Detector.Recognition result = LayoutCandidates.completeUnreadDisc(evidence, rims, draft);
+      assertEquals('K', result.board[8][4]);
+      assertTrue(result.review.get(76));
+      assertTrue(result.inferredGeneral);
+      assertEquals(flipped, result.imageFlipped);
+    }
+  }
+
   public void testCheckForcesTheMovingSide() {
     char[][] cells = Position.empty();
     cells[0][4] = 'k';

@@ -66,6 +66,25 @@ public class PrintedDiagramsTest extends InstrumentationTestCase {
     assertEquals('c', result.board[8][0]);
   }
 
+  public void testUnreadPrintedCounterRequiresConfidentOccupancy() {
+    for (int style = 0; style < 4; style++) {
+      float[] values = logits(style);
+      piece(values, 3, style, 'k', 12);
+      piece(values, 13, style, 'P', 12);
+      piece(values, 88, style, 'R', 12);
+      Detector.Recognition empty = PrintedDiagrams.decode(values.clone());
+      assertEquals(' ', empty.board[8][4]);
+      for (char piece : new char[]{'B', 'N', 'R', 'C'}) piece(values, 76, style, piece, 9);
+      Detector.Recognition filled = PrintedDiagrams.decode(values.clone());
+      assertEquals('K', filled.board[8][4]);
+      assertTrue(filled.inferredGeneral);
+      assertTrue(filled.review.get(76));
+      for (char piece : new char[]{'B', 'N', 'R', 'C'}) piece(values, 66, style, piece, 9);
+      Detector.Recognition ambiguous = PrintedDiagrams.decode(values);
+      assertEquals(' ', ambiguous.board[8][4]);
+    }
+  }
+
   public void testGratingWithOnlyRepeatedKingGlyphsIsRejected() {
     float[] values = logits(0);
     piece(values, 84, 0, 'K', 8);

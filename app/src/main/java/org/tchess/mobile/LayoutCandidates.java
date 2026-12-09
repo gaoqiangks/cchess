@@ -7,6 +7,32 @@ final class LayoutCandidates {
   static final String LABELS = ".kabrncpKABRNCP";
   private static final int WIDTH = 36;
 
+  // Input rows and optional physical rim detections are in image coordinates.
+  static Detector.Recognition completeUnreadDisc(
+      float[][] scores, BitSet rims, Detector.Recognition reading) {
+    if (reading.playable() || reading.partial) return reading;
+    BitSet occupied = new BitSet(90), red = new BitSet(90), black = new BitSet(90);
+    for (int i = 0; i < 90; i++) {
+      int cell = reading.imageFlipped ? 89 - i : i;
+      if (reading.board[cell / 9][cell % 9] != ' ' || !reading.review.get(cell)) continue;
+      float blackMass = 0, redMass = 0, best = 0;
+      for (int k = 1; k < 15; k++) {
+        float value = scores[i][k];
+        if (k < 8) blackMass += value;
+        else redMass += value;
+        best = Math.max(best, value);
+      }
+      // Require strong support for a disc with no individual label over the
+      // acceptance threshold used by the print and photograph readers.
+      if (best > .35f || redMass + blackMass < .90f) continue;
+      if (rims != null && !rims.get(i)) return reading;
+      occupied.set(cell);
+      if (redMass >= .90f) red.set(cell);
+      if (blackMass >= .90f) black.set(cell);
+    }
+    return PalaceGenerals.complete(reading, occupied, red, black);
+  }
+
   static Detector.Recognition resolve(float[][] scores, Detector.Recognition original) {
     if (original.legalTurns != 0) return original;
     State best = null;

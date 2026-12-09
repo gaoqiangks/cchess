@@ -71,4 +71,28 @@ public class DiagramGlyphsTest extends InstrumentationTestCase {
   public void testRedDiscsAtTopRetainPawnAndHorse() throws Exception {
     check("4k4/9/9/2p6/9/3N5/6P2/2R6/4p4/5K3 w - - 0 1", true, true);
   }
+
+  public void testBlankOutlinedCounterInPalace() throws Exception {
+    Position goal = Position.parse("3k5/4P4/9/9/9/9/9/7cr/4K4/7R1 w - - 0 1");
+    Bitmap image = draw(goal.cells, false);
+    Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    fill.setColor(Color.WHITE);
+    new Canvas(image).drawCircle(43 + 4 * 52, 55 + 8 * 52, 20, fill);
+    try (DiagramGlyphs glyphs = new DiagramGlyphs(getInstrumentation().getTargetContext(),
+        ai.onnxruntime.OrtEnvironment.getEnvironment(), 2)) {
+      PrintedGrid grid = PrintedGrid.fit(image, new Rect(0, 0, image.getWidth(), image.getHeight()));
+      assertNotNull(grid);
+      float[] tiles = PrintedDiagrams.tiles(image, grid.regularDiagram());
+      Detector.Recognition result = glyphs.read(tiles, null);
+      assertNotNull(result);
+      assertTrue(result.inferredGeneral);
+      assertTrue(Arrays.deepEquals(goal.cells, result.board));
+      assertTrue(result.review.get(76));
+      char[][] prior = Position.copy(goal.cells);
+      prior[8][4] = 'A';
+      assertNull(glyphs.read(tiles, Detector.oriented(prior, new java.util.BitSet())));
+    } finally {
+      image.recycle();
+    }
+  }
 }
