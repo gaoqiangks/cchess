@@ -133,6 +133,8 @@ public class GalleryCorpusTest extends InstrumentationTestCase {
       row.put(second ? "alternativeBookCorrection" : "bookCorrection", amended.fen().split(" ")[0]);
     }
     Position pos = new Position(board.board, board.redToMove(true));
+    if (board.lastMoveRedToMove != null)
+      row.put(second ? "alternativeLastMoveTurn" : "lastMoveTurn", board.lastMoveRedToMove ? "w" : "b");
     String reason = board.problem();
     if (board.playable() && pos.engineProblem() != null) throw new AssertionError("非法识图结果");
     row.put(

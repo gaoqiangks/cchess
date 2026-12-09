@@ -2,7 +2,7 @@
 
 本项目移植自 **sojourners 的 TCHESS V2.0**，是供学习、对弈和复盘使用的非官方安卓版。支持从相册识别局面、手动摆子、引擎分析和棋谱管理。适用于 Android 8.0 及以上的 ARM64 手机和 x86_64 设备。[TCHESS 原项目](https://github.com/sojourners/public-Xiangqi) · [本次移植所用的上游版本](https://github.com/sojourners/public-Xiangqi/tree/3f2bfa8373d171509987aaa91f9b6f38efa998f5)
 
-**[下载 cchess 安卓版 0.2.30](https://github.com/gaoqiangks/cchess/releases/download/v0.2.30/cchess-Android-0.2.30.apk)** · [最新版本说明与源码](https://github.com/gaoqiangks/cchess/releases/latest)
+**[下载 cchess 安卓版 0.2.31](https://github.com/gaoqiangks/cchess/releases/download/v0.2.31/cchess-Android-0.2.31.apk)** · [最新版本说明与源码](https://github.com/gaoqiangks/cchess/releases/latest)
 
 安装后即可离线识图、摆子、同机双人对弈和管理棋谱。与电脑对弈或分析局面，需要先导入一次皮卡鱼官方棋力权重。[首次安装皮卡鱼棋力权重](#首次安装皮卡鱼棋力权重) · [来源与许可](#来源与许可)
 
@@ -13,6 +13,8 @@
 **古谱和教学图。** 应用能读木刻古谱的正反字、黑白印刷棋子以及用图标画出的马、炮等棋子。古谱的河界宽度可以不同，应用用九宫斜线区分棋盘和书页边框。
 
 **用棋规辅助识别。** 识图会比较同一交点的多个候选，按双方子数、将帅九宫、士位、象位、未过河兵卒的路数和将军状态选出合法局面。只有一方可以行棋时会自动选中这一方。如果整盘只剩一枚棋子能确认占位、却认不出棋种，而它恰在缺将帅一方的九宫内，应用会按局面补为红帅或黑将，并用橙框标出该格供核对。空格或多枚待定棋子仍留给手动核对。无法确认完整局面时，当前对局继续保留，可点「手动补子」打开草稿。
+
+**天天象棋截图的行棋方。** 应用先识别整盘棋子。若红黑双方行棋都符合当前局面的棋规，再查找上一着起点的白点和细圆环，结合落点棋子的高亮及合法走法判断刚才是哪方走棋。能确定时，编辑页会自动选中对方先走，红方在上或在下都适用。你也可以点「红先走」或「黑先走」手动更改。
 
 <p>
   <img src="docs/screenshots/analysis.png" width="230" alt="棋盘箭头分别标出红黑双方的第 1、2、3 招，下方列出相应招法">

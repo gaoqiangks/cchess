@@ -118,7 +118,9 @@ final class PrintedDiagrams implements AutoCloseable {
     if (diagram == null) diagram = diagramGlyphs.read(input, base);
     if (diagram != null) base = diagram;
     else if (base != null && woodcut) base = engraved.refine(src, grid, base, input);
-    return book.refine(src, grid, base);
+    Detector.Recognition reading = book.refine(src, grid, base);
+    if (reading != null) reading.sourceGrid = grid;
+    return reading;
   }
 
   private float[] forward(float[] input) throws Exception {

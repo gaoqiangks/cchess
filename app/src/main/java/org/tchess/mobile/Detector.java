@@ -192,6 +192,8 @@ final class Detector implements AutoCloseable {
     boolean sideBySide;
     boolean partial;
     boolean inferredGeneral;
+    PrintedGrid sourceGrid;
+    Boolean lastMoveRedToMove;
     BitSet[] glyphPeers;
     BitSet overlayConflicts;  // Image coordinates, black cells 0..89 and red cells 90..179.
 
@@ -213,7 +215,9 @@ final class Detector implements AutoCloseable {
     }
 
     boolean redToMove(boolean preferred) {
-      return legalTurns == 1 || legalTurns != 2 && preferred;
+      if (legalTurns == 1) return true;
+      if (legalTurns == 2) return false;
+      return lastMoveRedToMove != null ? lastMoveRedToMove : preferred;
     }
 
     String problem() {
@@ -272,6 +276,17 @@ final class Detector implements AutoCloseable {
   }
 
   Recognition readForEditor(Bitmap image) throws Exception {
+    Recognition result = readPiecesForEditor(image);
+    PrintedGrid grid = result.sourceGrid;
+    if (grid != null && result.legalTurns == 3 && !result.partial
+        && result.alternative == null && result.bookCorrection == null) {
+      result.lastMoveRedToMove =
+          TianTianMoveMarker.infer(image, result, grid.x, grid.y, grid.dx, grid.dy);
+    }
+    return result;
+  }
+
+  private Recognition readPiecesForEditor(Bitmap image) throws Exception {
     Recognition recovered = photoRecovery.read(image);
     if (recovered != null)
       return recovered.partial ? completePhotograph(image, recovered) : recovered;
@@ -393,6 +408,7 @@ final class Detector implements AutoCloseable {
     BitSet review = (BitSet) previous.review.clone();
     review.or(changed);
     Recognition verified = new Recognition(candidate.board, review, previous.imageFlipped);
+    verified.sourceGrid = previous.sourceGrid;
     return verified.playable() ? verified : previous;
   }
 
@@ -517,6 +533,7 @@ final class Detector implements AutoCloseable {
     }
     if (!changed) return null;
     Recognition corrected = new Recognition(cells, review, previous.imageFlipped);
+    corrected.sourceGrid = previous.sourceGrid;
     return corrected.playable() ? corrected : null;
   }
 
@@ -649,6 +666,8 @@ final class Detector implements AutoCloseable {
   }
 
   private static Recognition originalView(Recognition r, int angle) {
+    // Coordinates from a rectified or rotated photograph belong to that temporary bitmap.
+    r.sourceGrid = null;
     if (angle != 180) return r;
     Recognition result = new Recognition(r.board, r.review, !r.imageFlipped);
     result.partial = r.partial;
@@ -813,6 +832,7 @@ final class Detector implements AutoCloseable {
       Box refined = findBoard(fine, estimated);
       Box board = refined == null ? estimated : refined;
       board = alignGrid(board, fine);
+      PrintedGrid sourceGrid = PrintedGrid.fromBox(board, l, t, sx, sy);
       Box[] a = squares(broad, board), z = squares(fine, board);
       clean = OverlayFilter.withoutArrows(crop, Math.min(board.w / 8, board.h / 9));
       Box[] cleaned = clean == null ? null : squares(detect(clean), board);
@@ -910,7 +930,10 @@ final class Detector implements AutoCloseable {
           labels[cell / 9][cell % 9] = ' ';
           Recognition draft = new Recognition(labels, review, false);
           Recognition completed = PalaceGenerals.complete(draft, unknown, redUnknown, blackUnknown);
-          if (completed != draft) return completed;
+          if (completed != draft) {
+            completed.sourceGrid = sourceGrid;
+            return completed;
+          }
         }
       }
       if (unreadable || incomplete) {
@@ -930,6 +953,7 @@ final class Detector implements AutoCloseable {
       }
       markDuplicateGenerals(position, review);
       Recognition base = oriented(position, review);
+      base.sourceGrid = sourceGrid;
       base.glyphPeers = glyphPeers;
       base.overlayConflicts = overlayConflicts;
       if (base.legalTurns != 0) return base;
@@ -946,7 +970,9 @@ final class Detector implements AutoCloseable {
               mapped.candidates[k] = Math.max(mapped.candidates[k], s.candidates[k]);
         }
       }
-      return refineDiscs(image, original, base);
+      Recognition refinedLayout = refineDiscs(image, original, base);
+      refinedLayout.sourceGrid = sourceGrid;
+      return refinedLayout;
     } finally {
       if (clean != null) clean.recycle();
       crop.recycle();

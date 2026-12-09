@@ -8,8 +8,8 @@ android {
         applicationId 'org.tchess.mobile'
         minSdk 26
         targetSdk 35
-        versionCode 32
-        versionName '0.2.30'
+        versionCode 33
+        versionName '0.2.31'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
     }

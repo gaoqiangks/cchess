@@ -95,6 +95,18 @@ final class PrintedGrid {
     this.lineContrast = contrast;
   }
 
+  /** Maps a detector crop's fitted intersections back to the source bitmap. */
+  static PrintedGrid fromBox(Detector.Box box, int left, int top, float sx, float sy) {
+    PrintedGrid grid = new PrintedGrid(box.w / (8 * sx), box.h / (9 * sy), 0);
+    float x0 = left + (box.cx - box.w / 2) / sx;
+    float y0 = top + (box.cy - box.h / 2) / sy;
+    for (int cell = 0; cell < 90; cell++) {
+      grid.x[cell] = x0 + cell % 9 * grid.dx;
+      grid.y[cell] = y0 + cell / 9 * grid.dy;
+    }
+    return grid;
+  }
+
   /** A page frame above or below a woodcut can be mistaken for its outermost rank. */
   PrintedGrid alignBookRiver(Bitmap src) {
     if (y[49] - y[40] < 1.82f * dy) return this;
