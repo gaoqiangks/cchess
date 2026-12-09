@@ -2,7 +2,7 @@
 
 本项目移植自 **sojourners 的 TCHESS V2.0**，是供学习、对弈和复盘使用的非官方安卓版。支持从相册识别局面、手动摆子、引擎分析和棋谱管理。适用于 Android 8.0 及以上的 ARM64 手机和 x86_64 设备。[TCHESS 原项目](https://github.com/sojourners/public-Xiangqi) · [本次移植所用的上游版本](https://github.com/sojourners/public-Xiangqi/tree/3f2bfa8373d171509987aaa91f9b6f38efa998f5)
 
-**[下载 cchess 安卓版 0.2.28](https://github.com/gaoqiangks/cchess/releases/download/v0.2.28/cchess-Android-0.2.28.apk)** · [最新版本说明与源码](https://github.com/gaoqiangks/cchess/releases/latest)
+**[下载 cchess 安卓版 0.2.29](https://github.com/gaoqiangks/cchess/releases/download/v0.2.29/cchess-Android-0.2.29.apk)** · [最新版本说明与源码](https://github.com/gaoqiangks/cchess/releases/latest)
 
 安装后即可离线识图、摆子、同机双人对弈和管理棋谱。与电脑对弈或分析局面，需要先导入一次皮卡鱼官方棋力权重。[首次安装皮卡鱼棋力权重](#首次安装皮卡鱼棋力权重) · [来源与许可](#来源与许可)
 
