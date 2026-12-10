@@ -95,20 +95,31 @@ public final class Position {
   }
 
   public boolean legal(String m) {
-    return m != null && m.matches("[a-i][0-9][a-i][0-9]") && legal(square(m, 0), square(m, 2));
+    return moveStatus(m) == MoveStatus.LEGAL;
   }
 
   public boolean legal(int from, int to) {
+    return moveStatus(from, to) == MoveStatus.LEGAL;
+  }
+
+  enum MoveStatus { LEGAL, ILLEGAL, SELF_CHECK }
+
+  MoveStatus moveStatus(String m) {
+    if (m == null || !m.matches("[a-i][0-9][a-i][0-9]")) return MoveStatus.ILLEGAL;
+    return moveStatus(square(m, 0), square(m, 2));
+  }
+
+  private MoveStatus moveStatus(int from, int to) {
     char p = at(from), capture = at(to);
     if (p == ' ' || Character.isUpperCase(p) != red || Character.toUpperCase(capture) == 'K')
-      return false;
-    if (!XiangqiUtils.canGo(cells, from / 9, from % 9, to / 9, to % 9)) return false;
+      return MoveStatus.ILLEGAL;
+    if (!XiangqiUtils.canGo(cells, from / 9, from % 9, to / 9, to % 9)) return MoveStatus.ILLEGAL;
     cells[from / 9][from % 9] = ' ';
     cells[to / 9][to % 9] = p;
-    boolean ok = !XiangqiUtils.isJiang(cells, red);
+    boolean selfCheck = XiangqiUtils.isJiang(cells, red);
     cells[from / 9][from % 9] = p;
     cells[to / 9][to % 9] = capture;
-    return ok;
+    return selfCheck ? MoveStatus.SELF_CHECK : MoveStatus.LEGAL;
   }
 
   public Position after(String m) {

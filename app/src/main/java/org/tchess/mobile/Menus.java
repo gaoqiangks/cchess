@@ -45,18 +45,20 @@ final class Menus {
 
   void main() {
     Runnable[] actions = {
-      a.files::myRecords, this::records, this::engine, this::books, this::appearance, this::help
+      a.files::myRecords, this::records, this::engine, this::books, this::imageTools,
+      this::appearance, this::help
     };
     ToolButton.Icon[] icons = {
       ToolButton.Icon.SAVE,
       ToolButton.Icon.BOOK,
       ToolButton.Icon.ENGINE,
       ToolButton.Icon.OPEN,
+      ToolButton.Icon.PHOTO,
       ToolButton.Icon.SETTINGS,
       ToolButton.Icon.HELP
     };
     ui.drawer(
-        new String[] {"我的棋谱", "棋谱管理", "引擎管理", "开局库", "外观与布局", "使用说明与版本"},
+        new String[] {"我的棋谱", "棋谱管理", "引擎管理", "开局库", "图片工具", "外观与布局", "使用说明与版本"},
         icons,
         i -> actions[i].run());
   }
@@ -86,37 +88,13 @@ final class Menus {
         a::alternative);
   }
 
-  void position() {
+  private void imageTools() {
     list(
-        "局面与图片",
-        new String[] {
-          "新开一局",
-          "手动摆子",
-          "从相册识别棋盘",
-          "从剪贴板识别棋盘图片",
-          "复制局面图片",
-          "导出棋盘 PNG",
-          "输入或粘贴 FEN",
-          "复制 FEN",
-          "翻转棋盘",
-          "交换行棋方",
-          "从此局面推演"
-        },
-        () -> a.replace(new Game(Position.START), "", ""),
-        a::editCurrentPosition,
-        () -> a.files.pick(DocumentActions.IMAGE),
+        "图片工具",
+        new String[] {"从剪贴板识别棋盘图片", "复制局面图片", "导出棋盘 PNG"},
         a.files::pasteImage,
         a.files::copyImage,
-        a.files::saveImage,
-        this::inputFen,
-        () -> a.copyText("FEN", a.game.pos().fen()),
-        a::flip,
-        () ->
-            a.replace(
-                new Game(new Position(Position.copy(a.game.pos().cells), !a.game.pos().red).fen()),
-                "",
-                ""),
-        a::study);
+        a.files::saveImage);
   }
 
   void inputFen() {

@@ -103,28 +103,34 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
   }
 
   private void tapSquare(int x, int y, int taps) throws Exception {
-    float[] xy =
-        ui(
-            () -> {
-              int[] origin = new int[2];
-              a.board.getLocationOnScreen(origin);
-              int w = a.board.getWidth(), h = a.board.getHeight();
-              float step = Math.min(w / 9.10f, h / 10.26f);
-              return new float[] {
-                origin[0] + w / 2f + (x - 4) * step, origin[1] + h / 2f + (y - 4.5f) * step
-              };
-            });
+    float[] xy = screenPoint(x, y);
     for (int i = 0; i < taps; i++) {
       if (i > 0) SystemClock.sleep(45);
       long t = SystemClock.uptimeMillis();
-      for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
-        MotionEvent e = MotionEvent.obtain(t, SystemClock.uptimeMillis(), action, xy[0], xy[1], 0);
-        e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-        getInstrumentation().sendPointerSync(e);
-        e.recycle();
-      }
+      touch(t, MotionEvent.ACTION_DOWN, xy);
+      touch(t, MotionEvent.ACTION_UP, xy);
     }
     getInstrumentation().waitForIdleSync();
+  }
+
+  private float[] screenPoint(int x, int y) throws Exception {
+    return ui(
+        () -> {
+          int[] origin = new int[2];
+          a.board.getLocationOnScreen(origin);
+          int w = a.board.getWidth(), h = a.board.getHeight();
+          float step = Math.min(w / 9.10f, h / 10.26f);
+          return new float[] {
+            origin[0] + w / 2f + (x - 4) * step, origin[1] + h / 2f + (y - 4.5f) * step
+          };
+        });
+  }
+
+  private void touch(long downTime, int action, float[] xy) {
+    MotionEvent e = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, xy[0], xy[1], 0);
+    e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+    getInstrumentation().sendPointerSync(e);
+    e.recycle();
   }
 
   protected void tearDown() throws Exception {
@@ -275,6 +281,37 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     assertEquals(2, (int) ui(() -> a.game.ply()));
   }
 
+  public void testSelfCheckFeedbackByTapAndDrag() throws Exception {
+    initial();
+    String fen = "3k5/9/9/9/4r4/9/4R4/9/9/4K4 w - - 0 1";
+    ui(() -> {
+      a.pickMode(MainActivity.Mode.BOTH_HUMAN);
+      a.replace(new Game(fen), "", "");
+      return null;
+    });
+    float[] rook = screenPoint(4, 6), destination = screenPoint(2, 6);
+    for (boolean drag : new boolean[] {false, true}) {
+      if (!drag) tapSquare(4, 6);
+      getInstrumentation().getUiAutomation().executeAndWaitForEvent(
+          () -> {
+            long down = SystemClock.uptimeMillis();
+            touch(down, MotionEvent.ACTION_DOWN, drag ? rook : destination);
+            if (drag) touch(down, MotionEvent.ACTION_MOVE, destination);
+            touch(down, MotionEvent.ACTION_UP, destination);
+          },
+          event -> event.getText().stream().anyMatch("不能送将"::contentEquals),
+          5000).recycle();
+      assertEquals(fen, ui(() -> a.game.pos().fen()));
+      assertEquals(0, (int) ui(() -> a.game.ply()));
+      assertTrue(ui(() -> a.game.node().getList().isEmpty()));
+      assertEquals(Position.square("e3", 0), (int) ui(() -> a.board.selected));
+    }
+    tapSquare(4, 4);
+    assertEquals(1, (int) ui(() -> a.game.ply()));
+    assertEquals("e3e5", ui(() -> a.game.history()));
+    assertFalse(ui(() -> a.game.pos().red));
+  }
+
   public void testToolbarSidesAndEditorUndo() throws Exception {
     initial();
     click("黑方");
@@ -303,6 +340,47 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     assertFalse(ui(() -> a.board.position.red));
     click("取消");
     assertFalse(ui(() -> a.editing));
+  }
+
+  public void testBoardHoldIsQuietAndCanBecomeADrag() throws Exception {
+    initial();
+    click("黑方");
+    waitFor(a::hasWindowFocus);
+    tapSquare(0, 6);
+    float[] from = screenPoint(0, 6), to = screenPoint(0, 5);
+    int holdTime = ViewConfiguration.getLongPressTimeout() + 150;
+    long down = SystemClock.uptimeMillis();
+    touch(down, MotionEvent.ACTION_DOWN, to);
+    SystemClock.sleep(holdTime);
+    touch(down, MotionEvent.ACTION_UP, to);
+    getInstrumentation().waitForIdleSync();
+    assertTrue(ui(a::hasWindowFocus));
+    assertEquals(0, (int) ui(() -> a.game.ply()));
+    assertEquals(54, (int) ui(() -> a.board.selected));
+
+    down = SystemClock.uptimeMillis();
+    touch(down, MotionEvent.ACTION_DOWN, from);
+    SystemClock.sleep(holdTime);
+    touch(down, MotionEvent.ACTION_MOVE, to);
+    touch(down, MotionEvent.ACTION_UP, to);
+    waitFor(() -> a.game.ply() == 1);
+    assertEquals('P', (char) ui(() -> a.game.pos().at(45)));
+
+    float[] photo = ui(() -> {
+      View button = text(a.getWindow().getDecorView(), "识图");
+      int[] corner = new int[2];
+      button.getLocationOnScreen(corner);
+      return new float[] {corner[0] + button.getWidth() / 2f, corner[1] + button.getHeight() / 2f};
+    });
+    down = SystemClock.uptimeMillis();
+    touch(down, MotionEvent.ACTION_DOWN, photo);
+    SystemClock.sleep(holdTime);
+    touch(down, MotionEvent.ACTION_UP, photo);
+    getInstrumentation().waitForIdleSync();
+    assertTrue(ui(a::hasWindowFocus));
+    click("菜单");
+    assertTrue(dialogText("图片工具").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    assertNotNull(dialogText("导出棋盘 PNG"));
   }
 
   public void testGalleryEntryAndCancel() throws Exception {

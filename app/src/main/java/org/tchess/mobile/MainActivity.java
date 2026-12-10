@@ -248,7 +248,7 @@ public final class MainActivity extends Activity {
                   moveDraftPiece(from, to);
                   clearDraftSelection();
                   redrawDraft();
-                } else if (canTouch() && game.pos().at(from) != ' ' && game.pos().legal(from, to))
+                } else if (canTouch())
                   humanMove(Position.move(from, to));
               }
 
@@ -260,9 +260,8 @@ public final class MainActivity extends Activity {
                         && Character.isUpperCase(game.pos().at(at)) == game.pos().red;
               }
 
-              public void menu() {
-                if (editing) editorTools();
-                else menus.position();
+              public void editorTools() {
+                MainActivity.this.editorTools();
               }
             });
     board.flipped =
@@ -364,12 +363,9 @@ public final class MainActivity extends Activity {
     ui.tool(bottomTools, EDIT, "摆子", "编辑棋盘局面", this::editCurrentPosition);
     ui.tool(bottomTools, SAVE, "存谱", "保存当前棋谱", () -> files.save(false));
     ui.tool(bottomTools, TURN, "换先", "交换当前局面行棋方", this::changeTurn);
+    // Consume a hold so lifting the finger does not open the photo picker.
     ui.tool(bottomTools, PHOTO, "识图", "从系统相册选择棋盘图片", () -> files.pick(DocumentActions.IMAGE))
-        .setOnLongClickListener(
-            v -> {
-              menus.position();
-              return true;
-            });
+        .setOnLongClickListener(v -> true);
     drawBoard();
     updateStatus();
     drawPanel();
@@ -793,22 +789,25 @@ public final class MainActivity extends Activity {
       return;
     }
     Position p = game.pos();
-    if (selected >= 0 && p.legal(selected, square)) {
-      humanMove(Position.move(selected, square));
+    if (selected >= 0 && humanMove(Position.move(selected, square)) != Position.MoveStatus.ILLEGAL)
       return;
-    }
     if (p.at(square) != ' ' && Character.isUpperCase(p.at(square)) == p.red)
       selected = selected == square ? -1 : square;
     else selected = -1;
     drawBoard();
   }
 
-  void humanMove(String m) {
-    if (!game.pos().legal(m)) return;
+  Position.MoveStatus humanMove(String m) {
+    Position.MoveStatus status = game.pos().moveStatus(m);
+    if (status != Position.MoveStatus.LEGAL) {
+      if (status == Position.MoveStatus.SELF_CHECK) notice("不能送将");
+      return status;
+    }
     paused = false;
     playing = false;
     scoring = false;
     move(m);
+    return status;
   }
 
   private void move(String m) {

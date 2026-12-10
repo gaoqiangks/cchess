@@ -12,7 +12,7 @@ final class BoardView extends View {
 
     void drag(int from, int to);
 
-    void menu();
+    void editorTools();
 
     boolean draggable(int square);
   }
@@ -39,13 +39,14 @@ final class BoardView extends View {
   final ThemeArt art;
   boolean freePlacement;
   private List<Integer> dragTargets = Collections.emptyList();
-  private final Runnable hold =
-      () -> {
-        lastTapSquare = -1;
-        longPressed = true;
-        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-        inputMenu();
-      };
+  private final Runnable hold = this::showEditorTools;
+
+  private void showEditorTools() {
+    lastTapSquare = -1;
+    longPressed = true;
+    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+    input.editorTools();
+  }
 
   BoardView(Context ctx, Preferences prefs, Input input) {
     super(ctx);
@@ -56,10 +57,6 @@ final class BoardView extends View {
     setContentDescription("象棋棋盘");
     setClickable(true);
     setFocusable(true);
-  }
-
-  private void inputMenu() {
-    input.menu();
   }
 
   void resetTapGesture() {
@@ -449,7 +446,7 @@ final class BoardView extends View {
         downSquare = square;
         dragging = false;
         longPressed = false;
-        postDelayed(hold, ViewConfiguration.getLongPressTimeout());
+        if (freePlacement) postDelayed(hold, ViewConfiguration.getLongPressTimeout());
         return true;
       case MotionEvent.ACTION_MOVE:
         if (Math.hypot(fingerX - downX, fingerY - downY) > slop) {
@@ -472,7 +469,8 @@ final class BoardView extends View {
           if (from >= 0 && square != from && input.draggable(from)) {
             lastTapSquare = -1;
             input.drag(from, square);
-          } else if (!wasDragging) {
+          } else if (!wasDragging
+              && e.getEventTime() - e.getDownTime() < ViewConfiguration.getLongPressTimeout()) {
             performClick();
             boolean pieceTap = freePlacement && from == square && position.at(square) != ' ';
             boolean doubleTap =
@@ -482,7 +480,7 @@ final class BoardView extends View {
             input.tap(square, doubleTap);
             lastTapSquare = pieceTap && !doubleTap ? square : -1;
             lastTapUp = e.getEventTime();
-          }
+          } else lastTapSquare = -1;
         }
         invalidate();
         return true;

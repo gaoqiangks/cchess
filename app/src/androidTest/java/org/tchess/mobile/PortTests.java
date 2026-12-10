@@ -115,6 +115,19 @@ public class PortTests extends InstrumentationTestCase {
     assertFalse(Position.parse(p.after("b0c2").fen()).red);
   }
 
+  public void testSelfCheckLegality() {
+    Position checked = Position.parse("3k5/9/9/9/4r4/9/9/9/9/R3K4 w");
+    String original = checked.fen();
+    assertEquals(Position.MoveStatus.SELF_CHECK, checked.moveStatus("a0a1"));
+    assertEquals(Position.MoveStatus.SELF_CHECK, checked.moveStatus("e0e1"));
+    assertEquals(Position.MoveStatus.ILLEGAL, checked.moveStatus("a0b2"));
+    assertEquals(Position.MoveStatus.LEGAL, checked.moveStatus("e0f0"));
+    assertEquals(original, checked.fen());
+    Position black = Position.parse("4k4/9/9/9/4n4/9/9/9/9/4K4 b");
+    assertEquals(Position.MoveStatus.SELF_CHECK, black.moveStatus("e5c6"));
+    assertEquals(Position.MoveStatus.LEGAL, black.moveStatus("e9d9"));
+  }
+
   public void testHintPliesFollowEachLegalVariation() {
     Position start = Position.parse(Position.START);
     String cycle = "b0c2 b9c7 c2b0 c7b9";
