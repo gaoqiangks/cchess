@@ -29,7 +29,7 @@ public class LayoutCandidatesTest extends InstrumentationTestCase {
       Detector.Recognition result = LayoutCandidates.resolve(evidence, wrong);
       assertTrue(result.playable());
       assertEquals(reverse, result.imageFlipped);
-      assertEquals(EXAMPLE, new Position(result.board, result.redToMove(true)).fen().split(" ")[0]);
+      assertEquals(EXAMPLE, new Position(result.board, result.redToMove()).fen().split(" ")[0]);
       assertEquals(3, result.review.cardinality());
       // Without any visual alternative we must not delete three visible pieces to fit the cap.
       assertFalse(LayoutCandidates.resolve(votes(image), wrong).playable());
@@ -77,8 +77,20 @@ public class LayoutCandidatesTest extends InstrumentationTestCase {
     cells[4][4] = 'R';
     Detector.Recognition b = Detector.oriented(cells, new BitSet());
     assertTrue(b.playable());
-    assertFalse(b.redToMove(true));
+    assertFalse(b.redToMove());
+    b.lastMoveRedToMove = true;
+    assertFalse(b.redToMove());
     b.partial = true;
     assertFalse(b.playable());
+  }
+
+  public void testMoveMarkerOverridesRedDefault() {
+    Detector.Recognition result = Detector.oriented(Position.parse(Position.START).cells, new BitSet());
+    assertEquals(3, result.legalTurns);
+    assertTrue(result.redToMove());
+    result.lastMoveRedToMove = false;
+    assertFalse(result.redToMove());
+    result.lastMoveRedToMove = true;
+    assertTrue(result.redToMove());
   }
 }

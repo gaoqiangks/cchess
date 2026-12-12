@@ -214,10 +214,11 @@ final class Detector implements AutoCloseable {
               | (new Position(board, false).engineProblem() == null ? 2 : 0);
     }
 
-    boolean redToMove(boolean preferred) {
+    boolean redToMove() {
       if (legalTurns == 1) return true;
       if (legalTurns == 2) return false;
-      return lastMoveRedToMove != null ? lastMoveRedToMove : preferred;
+      // The imported position is independent of the game open before recognition.
+      return lastMoveRedToMove == null || lastMoveRedToMove;
     }
 
     String problem() {
@@ -228,7 +229,7 @@ final class Detector implements AutoCloseable {
           else if (p == 'k') black = true;
         }
       if (!red || !black) return !red && !black ? "缺少红帅和黑将" : !red ? "缺少红帅" : "缺少黑将";
-      String reason = new Position(board, redToMove(true)).engineProblem();
+      String reason = new Position(board, redToMove()).engineProblem();
       return reason == null && partial ? "有些交点未能确认" : reason;
     }
 

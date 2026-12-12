@@ -490,7 +490,12 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
 
   public void testIllegalRecognitionRequiresExplicitManualEditing() throws Exception {
     initial();
-    Game original = ui(() -> a.game);
+    Game original = ui(() -> {
+      a.pickMode(MainActivity.Mode.BOTH_HUMAN);
+      a.game = new Game(Position.START.replace(" w ", " b "));
+      a.makeLayout();
+      return a.game;
+    });
     char[][] board = Position.empty();
     board[0][4] = 'k';
     Detector.Recognition incomplete = Detector.oriented(board, new java.util.BitSet());
@@ -503,6 +508,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     assertSame(original, ui(() -> a.game));
     click("手动补子");
     assertTrue(ui(() -> a.editing));
+    assertTrue(ui(() -> a.board.position.red));
     click("完成");
     assertTrue(ui(() -> a.editing));
     assertSame(original, ui(() -> a.game));
@@ -538,13 +544,14 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
               });
           waitFor(() -> a.editing);
           assertEquals(blackAtBottom, (boolean) ui(() -> a.board.flipped));
-          assertEquals(Position.START.replace(" w ", " b "), ui(() -> a.board.position.fen()));
+          assertEquals(Position.START, ui(() -> a.board.position.fen()));
           if (blackAtBottom && accept) {
             recreateActivity();
             waitFor(() -> a.editing && a.board.flipped);
           }
           click(accept ? "完成" : "取消");
           waitFor(() -> !a.editing);
+          assertEquals(accept, (boolean) ui(() -> a.game.pos().red));
           assertEquals(
               accept ? blackAtBottom : !blackAtBottom, (boolean) ui(() -> a.board.flipped));
           assertEquals(accept ? blackAtBottom : !blackAtBottom, a.prefs.flag("flip", false));

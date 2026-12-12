@@ -129,10 +129,10 @@ public class GalleryCorpusTest extends InstrumentationTestCase {
     if (board.bookCorrection != null) {
       Detector.Recognition correction = board.bookCorrection;
       if (!correction.playable()) throw new AssertionError("勘误棋局须通过棋规检查");
-      Position amended = new Position(correction.board, correction.redToMove(true));
+      Position amended = new Position(correction.board, correction.redToMove());
       row.put(second ? "alternativeBookCorrection" : "bookCorrection", amended.fen().split(" ")[0]);
     }
-    Position pos = new Position(board.board, board.redToMove(true));
+    Position pos = new Position(board.board, board.redToMove());
     if (board.lastMoveRedToMove != null)
       row.put(second ? "alternativeLastMoveTurn" : "lastMoveTurn", board.lastMoveRedToMove ? "w" : "b");
     String reason = board.problem();

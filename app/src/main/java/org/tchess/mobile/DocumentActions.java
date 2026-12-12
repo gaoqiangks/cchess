@@ -777,7 +777,7 @@ final class DocumentActions {
     if (result.playable()) {
       a.enterEditor(
           result.board,
-          result.redToMove(a.game.pos().red),
+          result.redToMove(),
           result.review,
           result.imageFlipped,
           false);
@@ -804,7 +804,7 @@ final class DocumentActions {
               content.removeView(bar);
               a.enterEditor(
                   result.board,
-                  result.redToMove(a.game.pos().red),
+                  result.redToMove(),
                   result.review,
                   result.imageFlipped,
                   true);
