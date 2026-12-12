@@ -72,6 +72,52 @@ public class DiagramGlyphsTest extends InstrumentationTestCase {
     check("4k4/9/9/2p6/9/3N5/6P2/2R6/4p4/5K3 w - - 0 1", true, true);
   }
 
+  private void checkScan(boolean flipped, int ink, int paper) throws Exception {
+    Position goal = Position.parse("3ak4/4a4/4b1c2/2p3p2/9/4N4/8P/2C1B4/4A1n2/3AK4 w - - 0 1");
+    assertNull(goal.engineProblem());
+    Bitmap image = draw(flipped ? Position.rotate(goal.cells) : goal.cells, false);
+    try (Detector detector = new Detector(getInstrumentation().getTargetContext(), 2)) {
+      int[] row = new int[image.getWidth()];
+      for (int y = 0; y < image.getHeight(); y++) {
+        image.getPixels(row, 0, row.length, 0, y, row.length, 1);
+        for (int x = 0; x < row.length; x++) {
+          int grey = ink + (paper - ink) * Color.green(row[x]) / 255;
+          row[x] = Color.rgb(grey, grey, grey);
+        }
+        image.setPixels(row, 0, row.length, 0, y, row.length, 1);
+      }
+      Detector.Recognition result = detector.read(image);
+      assertEquals(flipped, result.imageFlipped);
+      assertTrue(Arrays.deepEquals(goal.cells, result.board));
+    } finally {
+      image.recycle();
+    }
+  }
+
+  public void testFadedDiscsAndOutlines() throws Exception {
+    checkScan(false, 104, 236);
+  }
+
+  public void testFadedDiscsFlipped() throws Exception {
+    checkScan(true, 116, 224);
+  }
+
+  public void testColouredDiscPreventsGreyReinterpretation() throws Exception {
+    Bitmap image = draw(Position.parse(Position.START).cells, false);
+    try (DiagramGlyphs glyphs = new DiagramGlyphs(getInstrumentation().getTargetContext(),
+        ai.onnxruntime.OrtEnvironment.getEnvironment(), 2)) {
+      PrintedGrid grid = PrintedGrid.fit(image, new Rect(0, 0, image.getWidth(), image.getHeight()));
+      assertNotNull(grid);
+      float[] tiles = PrintedDiagrams.tiles(image, grid.regularDiagram());
+      for (int i = 0; i < tiles.length; i++) tiles[i] = .40f + .54f * tiles[i];
+      // Keep the luminance in the same range, but tint the first counter red.
+      Arrays.fill(tiles, 0, 40 * 40, .95f);
+      assertNull(glyphs.read(tiles, null));
+    } finally {
+      image.recycle();
+    }
+  }
+
   public void testBlankOutlinedCounterInPalace() throws Exception {
     Position goal = Position.parse("3k5/4P4/9/9/9/9/9/7cr/4K4/7R1 w - - 0 1");
     Bitmap image = draw(goal.cells, false);
