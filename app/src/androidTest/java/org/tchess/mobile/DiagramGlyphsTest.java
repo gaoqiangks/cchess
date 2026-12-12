@@ -102,17 +102,20 @@ public class DiagramGlyphsTest extends InstrumentationTestCase {
     checkScan(true, 116, 224);
   }
 
-  public void testColouredDiscPreventsGreyReinterpretation() throws Exception {
+  public void testColouredDiscPreventsGreyReinterpretation() {
     Bitmap image = draw(Position.parse(Position.START).cells, false);
-    try (DiagramGlyphs glyphs = new DiagramGlyphs(getInstrumentation().getTargetContext(),
-        ai.onnxruntime.OrtEnvironment.getEnvironment(), 2)) {
+    try {
       PrintedGrid grid = PrintedGrid.fit(image, new Rect(0, 0, image.getWidth(), image.getHeight()));
       assertNotNull(grid);
       float[] tiles = PrintedDiagrams.tiles(image, grid.regularDiagram());
+      assertNull(PrintedDiagrams.ScanLevels.estimate(tiles));
       for (int i = 0; i < tiles.length; i++) tiles[i] = .40f + .54f * tiles[i];
-      // Keep the luminance in the same range, but tint the first counter red.
+      assertNotNull(PrintedDiagrams.ScanLevels.estimate(tiles));
+      // Keep the green channel unchanged, but tint the first counter red.
       Arrays.fill(tiles, 0, 40 * 40, .95f);
-      assertNull(glyphs.read(tiles, null));
+      assertNull(PrintedDiagrams.ScanLevels.estimate(tiles));
+      Arrays.fill(tiles, .85f);
+      assertNull(PrintedDiagrams.ScanLevels.estimate(tiles));
     } finally {
       image.recycle();
     }

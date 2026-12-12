@@ -99,25 +99,80 @@ final class PrintedDiagrams implements AutoCloseable {
         leaf.right, leaf.bottom));
   }
 
+  /** Robust black and white points for grey ink on pale paper, measured inside the board. */
+  static final class ScanLevels {
+    private final int ink, paper;
+
+    private ScanLevels(int ink, int paper) {
+      this.ink = ink;
+      this.paper = paper;
+    }
+
+    static ScanLevels estimate(float[] tiles) {
+      int[] histogram = new int[256];
+      int samples = 0, coloured = 0;
+      // Sample across the 40x40 tiles. A single red disc is enough to keep the colour path.
+      int stride = 13, colourLimit = 90 * AREA / stride / 500;
+      for (int i = 0; i < 90; i++) {
+        int start = 3 * i * AREA;
+        for (int p = start; p < start + AREA; p += stride) {
+          int g = Math.round(255 * tiles[p + AREA]);
+          if (Math.abs(255 * tiles[p] - g) > 12 || Math.abs(255 * tiles[p + 2 * AREA] - g) > 12) {
+            if (++coloured > colourLimit) return null;
+          }
+          histogram[g]++;
+          samples++;
+        }
+      }
+      // The 1st and 90th percentiles ignore isolated shadows and paper highlights.
+      int ink = 0, paper = 255;
+      for (int count = 0; count + histogram[ink] < samples / 100; ink++) count += histogram[ink];
+      for (int count = 0; count + histogram[paper] < samples / 10; paper--) count += histogram[paper];
+      if (ink <= 85 || paper < 180 || paper - ink < 90) return null;
+      return new ScanLevels(ink, paper);
+    }
+
+    void stretch(float[] tiles, int black, int white) {
+      float gain = (white - black) / (float) (paper - ink);
+      for (int i = 0; i < tiles.length; i++) {
+        float value = (black + (255 * tiles[i] - ink) * gain) / 255;
+        tiles[i] = Math.min(1, Math.max(0, value));
+      }
+    }
+  }
+
   private Detector.Recognition region(Bitmap src, Rect bounds) throws Exception {
     PrintedGrid grid = PrintedGrid.fit(src, bounds);
     if (grid == null || grid.dx / grid.dy < .55f || grid.dx / grid.dy > 2.15f) return null;
     float[] input = tiles(src, grid);
-    float[] raw = forward(input);
+    ScanLevels levels = ScanLevels.estimate(input);
+    // The printed-piece network expects the full contrast of a black and white diagram.
+    float[] modelInput = input;
+    if (levels != null) {
+      modelInput = input.clone();
+      levels.stretch(modelInput, 0, 255);
+    }
+    float[] raw = forward(modelInput);
     // The two armies on woodcuts can have opposite letter orientations. Read in both directions
     // and balance the pale ink against the local page colour before combining their evidence.
     boolean woodcut = woodcutEvidence(raw);
     if (woodcut) {
-      float[] reversed = forward(reverse(input)), normalized = ink(input);
+      float[] reversed = forward(reverse(modelInput)), normalized = ink(modelInput);
       float[] enhanced = forward(normalized), back = forward(reverse(normalized));
       for (int j = 0; j < raw.length; j++)
         raw[j] = .32f * (raw[j] + reversed[j]) + .18f * (enhanced[j] + back[j]);
     }
     Detector.Recognition base = decode(raw);
-    Detector.Recognition diagram = diagramGlyphs.read(tiles(src, grid.regularDiagram()), base);
+    float[] regular = tiles(src, grid.regularDiagram());
+    if (levels != null) {
+      // Preserve antialiasing at the rims. Clipped grid markings can resemble circles.
+      levels.stretch(regular, 40, 235);
+      levels.stretch(input, 40, 235);
+    }
+    Detector.Recognition diagram = diagramGlyphs.read(regular, base);
     if (diagram == null) diagram = diagramGlyphs.read(input, base);
     if (diagram != null) base = diagram;
-    else if (base != null && woodcut) base = engraved.refine(src, grid, base, input);
+    else if (base != null && woodcut) base = engraved.refine(src, grid, base, modelInput);
     Detector.Recognition reading = book.refine(src, grid, base);
     if (reading != null) reading.sourceGrid = grid;
     return reading;
