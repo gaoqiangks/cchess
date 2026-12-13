@@ -15,6 +15,7 @@ import android.view.*;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
 import java.io.*;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -96,6 +97,17 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
               View v = text(a.getWindow().getDecorView(), s);
               return v != null && v.performClick();
             }));
+  }
+
+  private void moreTool(String name) throws Exception {
+    if (ui(() -> text(a.getWindow().getDecorView(), "更多") != null)) click("更多");
+    click(name);
+  }
+
+  private void standardPanel() throws Exception {
+    moreTool("标准");
+    click("收起");
+    getInstrumentation().waitForIdleSync();
   }
 
   private void tapSquare(int x, int y) throws Exception {
@@ -219,8 +231,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     ui(() -> {
       a.stopEngineAndPlayback();
       a.game.node().setScore(500);
-      assertTrue(text(a.getWindow().getDecorView(), "导航面板").performClick());
-      assertTrue(text(a.getWindow().getDecorView(), "局势图").performClick());
+      assertTrue(text(a.getWindow().getDecorView(), "优势图面板").performClick());
       for (boolean red : new boolean[] {true, false}) {
         ChartView chart = (ChartView) find(a.getWindow().getDecorView(), v -> v instanceof ChartView);
         assertNotNull(chart);
@@ -260,11 +271,11 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
           a.exitStudy();
           return true;
         });
-    click("更多");
-    click("悔棋");
+    moreTool("悔棋");
     assertEquals(0, (int) ui(() -> a.game.ply()));
-    click("播放");
+    moreTool("播放");
     waitFor(() -> a.game.ply() == 2 && !a.playing);
+    click("收起");
     click("导航面板");
     click("打分");
     waitFor(() -> !a.scoring && a.game.manual.getHead().getScore() != null);
@@ -322,11 +333,11 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     assertEquals(MainActivity.Mode.BOTH_ENGINE, ui(() -> a.mode));
     click("红方");
     assertEquals(MainActivity.Mode.HUMAN_RED, ui(() -> a.mode));
-    click("精简");
+    moreTool("精简");
     assertTrue(ui(() -> a.prefs.flag("compactPanel", false)));
-    click("标准");
+    standardPanel();
     assertFalse(ui(() -> a.prefs.flag("compactPanel", true)));
-    click("摆子");
+    moreTool("摆子");
     String before = ui(() -> a.board.position.fen());
     click("清空");
     click("摆放红帅");
@@ -576,7 +587,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
 
   public void testTopButtonFeedbackAndLiveAnalysisSpace() throws Exception {
     initial();
-    click("标准");
+    standardPanel();
     ui(
         () -> {
           View root = a.getWindow().getDecorView();
@@ -612,7 +623,10 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
             v instanceof TextView
                 && v.getContentDescription() != null
                 && v.getContentDescription().toString().startsWith("分析线路 1，");
-    waitFor(() -> find(a.getWindow().getDecorView(), firstLine) != null);
+    waitFor(() -> {
+      View line = find(a.getWindow().getDecorView(), firstLine);
+      return line != null && line.isLaidOut();
+    });
     ui(
         () -> {
           View root = a.getWindow().getDecorView(),
@@ -627,12 +641,70 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
           int[] t = new int[2], p = new int[2];
           tab.getLocationOnScreen(t);
           line.getLocationOnScreen(p);
-          assertTrue(
-              "variations begin directly below tabs", p[1] - t[1] - tab.getHeight() <= a.ui.d(8));
+          assertTrue("线路应显示在固定栏右侧", p[0] >= t[0] + tab.getWidth());
+          assertTrue("实时分析顶部不应预留工具行", Math.abs(p[1] - t[1]) <= a.ui.d(16));
           return true;
         });
     click("开始或停止持续分析");
     assertFalse(ui(() -> a.analysis));
+  }
+
+  private Rect screenBounds(View v) {
+    int[] xy = new int[2];
+    v.getLocationOnScreen(xy);
+    return new Rect(xy[0], xy[1], xy[0] + v.getWidth(), xy[1] + v.getHeight());
+  }
+
+  public void testAnalysisScrollKeepsPanelTabsFixed() throws Exception {
+    initial();
+    standardPanel();
+    View root = ui(() -> a.getWindow().getDecorView());
+    String[] tabs = {"分析面板", "开局库面板", "导航面板", "优势图面板"};
+    for (int i = tabs.length - 1; i >= 0; i--) {
+      String target = tabs[i];
+      click(target);
+      for (String tab : tabs)
+        assertEquals(tab, tab.equals(target), (boolean) ui(() -> text(root, tab).isSelected()));
+    }
+
+    // Reversible knight moves keep the test independent of live search depth and refresh timing.
+    String pv = String.join(" ", Collections.nCopies(32, "b0c2 b9c7 c2b0 c7b9"));
+    Engine.Info info = Engine.Info.parse("info depth 30 score cp 12 pv " + pv);
+    AnalysisPanel panel = ui(() -> {
+      AnalysisPanel view = (AnalysisPanel) find(root, v -> v instanceof AnalysisPanel);
+      assertNotNull(view);
+      view.display(Collections.singletonMap(1, info), false, "");
+      return view;
+    });
+    waitFor(() -> a.hasWindowFocus() && panel.canScrollVertically(1));
+    Rect content = ui(() -> screenBounds(panel));
+    Rect[] before = new Rect[tabs.length];
+    for (int i = 0; i < tabs.length; i++) {
+      String tab = tabs[i];
+      before[i] = ui(() -> screenBounds(text(root, tab)));
+      assertFalse(tab, before[i].isEmpty());
+      assertTrue(tab, before[i].right <= content.left);
+      if (i > 0) {
+        assertEquals(before[0].centerX(), before[i].centerX());
+        assertTrue(tab, before[i].top >= before[i - 1].bottom);
+      }
+    }
+
+    float[] point = {content.centerX(), content.top + .8f * content.height()};
+    long down = SystemClock.uptimeMillis();
+    touch(down, MotionEvent.ACTION_DOWN, point);
+    for (int i = 0; i < 6; i++) {
+      SystemClock.sleep(20);
+      point[1] -= .1f * content.height();
+      touch(down, MotionEvent.ACTION_MOVE, point);
+    }
+    touch(down, MotionEvent.ACTION_UP, point);
+    waitFor(() -> panel.getScrollY() > a.ui.d(8));
+    for (int i = 0; i < tabs.length; i++) {
+      String tab = tabs[i];
+      assertEquals(tab, before[i], ui(() -> screenBounds(text(root, tab))));
+    }
+    assertEquals(0, (int) ui(() -> a.game.ply()));
   }
 
   public void testAdaptiveLauncherArtwork() throws Exception {
@@ -689,9 +761,15 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
           .putBoolean("hints", true)
           .apply();
       assertEquals(3, a.prefs.hintMovesPerSide());
-      click("标准");
+      standardPanel();
       click("开始或停止持续分析");
       waitFor(() -> a.board.hints.size() == 6 && variationMove(false, 6) != null);
+      click("指示线");
+      assertFalse(a.prefs.flag("hints", true));
+      assertTrue(ui(() -> a.analysis && a.board.hints.isEmpty()));
+      click("指示线");
+      assertTrue(a.prefs.flag("hints", false));
+      waitFor(() -> a.analysis && a.board.hints.size() == 6);
       openArrowAppearance();
       AccessibilityNodeInfo field = dialogText("每方提示几招");
       Bundle input = new Bundle();
@@ -829,7 +907,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
   public void testContinuousAnalysisAcrossHistoryAndBranches() throws Exception {
     initial();
     click("黑方");
-    click("标准");
+    standardPanel();
     tapSquare(7, 7);
     tapSquare(4, 7);
     tapSquare(7, 2);
@@ -853,6 +931,12 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
                   != variationMove(false, 2).getCurrentTextColor());
           return true;
         });
+    click("开局");
+    assertEquals(0, (int) ui(() -> a.game.ply()));
+    waitForAnalysis(true);
+    click("末局");
+    assertEquals("h2e2 h7e7", ui(() -> a.game.history()));
+    waitForAnalysis(true);
     click("上一步");
     waitForAnalysis(false);
     click("下一步");
@@ -867,7 +951,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     click("上一步");
     waitForAnalysis(false);
     assertEquals("h2e2", ui(() -> a.game.history()));
-    click("摆子");
+    moreTool("摆子");
     assertFalse(ui(() -> a.analysis));
     click("取消");
     assertFalse(ui(() -> a.analysis));
@@ -908,7 +992,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     click("黑方");
     click("开始或停止持续分析");
     waitForAnalysis(true);
-    click("摆子");
+    moreTool("摆子");
     String start = ui(() -> a.board.position.fen());
     ui(
         () -> {
@@ -1155,7 +1239,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
                     android.app.Activity.RESULT_CANCELED, null),
                 true);
     try {
-      click("存谱");
+      moreTool("存谱");
       waitFor(() -> monitor.getHits() == 1);
       assertEquals(id, a.session.id);
       assertTrue(a.session.uri.isEmpty());

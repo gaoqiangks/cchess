@@ -662,6 +662,53 @@ public class PortTests extends InstrumentationTestCase {
 
   private static final String BOOK_KEY = "ceb7cef37ac801e079f7df7df00002ebaebaeb02c004653a56939440";
 
+  public void testXqbColumnCaseAndEnabledMoves() throws Exception {
+    Position start = Position.parse(Position.START);
+    // XQB normalizes either central cannon opening to the same black-to-move key.
+    String replyKey = "ceb7cef37ac801e3c1f7df7df00002ebaebaeb02c004653a56939440";
+    for (String schema :
+        new String[] {
+          "book (id INTEGER PRIMARY KEY, key BLOB, move INTEGER, score INTEGER, win INTEGER,"
+              + " draw INTEGER, lost INTEGER, valid INTEGER, memo TEXT)",
+          "Book (ID INTEGER PRIMARY KEY, Key BLOB, MOVE INTEGER, ScOrE INTEGER, Win INTEGER,"
+              + " DRAW INTEGER, Lost INTEGER, VALID INTEGER, Memo TEXT)"
+        }) {
+      File file = File.createTempFile("book-case-", ".xqb", target().getCacheDir());
+      try {
+        try (SQLiteDatabase db = SQLiteDatabase.openOrCreateDatabase(file, null)) {
+          db.execSQL("CREATE TABLE " + schema);
+          db.execSQL("CREATE INDEX idxkey ON book(key)");
+          db.execSQL("INSERT INTO book VALUES (1,X'" + BOOK_KEY + "',0x7774,5,0,0,0,1,NULL)");
+          db.execSQL("INSERT INTO book VALUES (2,X'" + BOOK_KEY + "',0x7174,99,8,3,1,0,'禁用')");
+          db.execSQL("INSERT INTO book VALUES (3,X'" + replyKey + "',0x9776,7,8,3,1,1,'跳马')");
+        }
+        try (OpenBook book = Books.open(file)) {
+          List<BookData> rows = book.get(start.cells, start.red);
+          assertEquals(1, rows.size());
+          BookData first = rows.get(0);
+          assertEquals("h2e2", first.getMove());
+          assertTrue(start.legal(first.getMove()));
+          assertEquals(Integer.valueOf(5), first.getScore());
+          assertEquals(0d, first.getWinRate(), 0d);
+          assertNull(first.getNote());
+          assertEquals(file.getName(), first.getSource());
+          for (String move : new String[] {"h2e2", "b2e2"}) {
+            Position black = start.after(move);
+            rows = book.get(black.cells, black.red);
+            assertEquals(1, rows.size());
+            BookData reply = rows.get(0);
+            assertEquals(move.equals("h2e2") ? "h9g7" : "b9c7", reply.getMove());
+            assertTrue(black.legal(reply.getMove()));
+            assertEquals(79.16, reply.getWinRate(), .0001);
+            assertEquals("跳马", reply.getNote());
+          }
+        }
+      } finally {
+        SQLiteDatabase.deleteDatabase(file);
+      }
+    }
+  }
+
   public void testCloudProtocolAndNoNetworkDefault() throws Exception {
     Context ctx = target();
     Preferences prefs = new Preferences(ctx);

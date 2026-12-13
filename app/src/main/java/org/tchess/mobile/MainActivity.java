@@ -36,12 +36,14 @@ public final class MainActivity extends Activity {
   private LinearLayout root, body, boardArea, detail, header, editorArea;
   private FrameLayout panel;
   private TextView status, summary;
-  private LinearLayout panelTabs, statusRow, extraTools, bottomTools;
+  private LinearLayout panelTabs, statusRow, extraTools;
+  private View redBalance;
   private ToolButton redControl,
       blackControl,
       analysisControl,
       previousControl,
       nextControl,
+      hintControl,
       expandControl,
       playControl;
   private boolean compact, expanded;
@@ -63,6 +65,7 @@ public final class MainActivity extends Activity {
       bookWorker = Executors.newSingleThreadExecutor();
   private final TreeMap<Integer, Engine.Info> lines = new TreeMap<>();
   private Books.Result candidates = new Books.Result();
+  private int bookEpoch = -1;
   List<String> engineOptions = new ArrayList<>();
   private final Set<String> excluded = new LinkedHashSet<>();
   private final Runnable saveJob = this::persist;
@@ -196,7 +199,8 @@ public final class MainActivity extends Activity {
     panel = null;
     panelTabs = null;
     extraTools = null;
-    bottomTools = null;
+    redBalance = null;
+    hintControl = null;
     getWindow().setStatusBarColor(Ui.PAPER);
     getWindow().setNavigationBarColor(Ui.PAPER);
     getWindow()
@@ -211,7 +215,15 @@ public final class MainActivity extends Activity {
           (v, in) -> {
             android.graphics.Insets s =
                 in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            v.setPadding(s.left, s.top, s.right, s.bottom);
+            int top = s.top;
+            // On Android 11 the visible status bar can extend below the reported top inset.
+            if (Build.VERSION.SDK_INT == 30 && in.isVisible(WindowInsets.Type.statusBars())
+                && !isInMultiWindowMode() && !isInPictureInPictureMode()
+                && getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT) {
+              int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+              if (id != 0) top = Math.max(top, getResources().getDimensionPixelSize(id));
+            }
+            v.setPadding(s.left, top, s.right, s.bottom);
             return in;
           });
     }
@@ -290,7 +302,7 @@ public final class MainActivity extends Activity {
       body.addOnLayoutChangeListener(
           (v, l, t, r, b, ol, ot, or, ob) -> {
             if (isInPictureInPictureMode()) return;
-            int reserve = ui.d(editing ? 193 : compact ? 120 : 164);
+            int reserve = ui.d(editing ? 193 : expanded ? 304 : 228);
             int height =
                 Math.max(
                     ui.d(105), Math.min(Math.round((r - l) * 10.26f / 9.10f), b - t - reserve));
@@ -306,69 +318,122 @@ public final class MainActivity extends Activity {
       drawBoard();
       return;
     }
-    panelTabs = ui.bar(detail, 43);
+    buildMoveBar();
+    LinearLayout split = ui.row();
+    detail.addView(split, new LinearLayout.LayoutParams(-1, 0, 1));
+    panelTabs = ui.col();
+    final LinearLayout tabs = panelTabs;
+    panelTabs.setPadding(ui.d(6), ui.d(4), ui.d(5), ui.d(4));
+    LinearLayout.LayoutParams rail = new LinearLayout.LayoutParams(ui.d(70), -1);
+    rail.gravity = Gravity.TOP;
+    split.addView(panelTabs, rail);
+    // Keep the four controls together on tall screens and let them shrink on short ones.
+    split.addOnLayoutChangeListener(
+        (v, l, t, r, b, ol, ot, or, ob) -> {
+          int height = Math.min(b - t, ui.d(272));
+          if (rail.height != height) {
+            rail.height = height;
+            tabs.setLayoutParams(rail);
+          }
+        });
     renderTabs();
-    ui.line(detail);
-    statusRow = ui.bar(detail, 27);
-    statusRow.setPadding(ui.d(12), 0, ui.d(12), 0);
+    LinearLayout right = ui.col();
+    split.addView(right, new LinearLayout.LayoutParams(0, -1, 1));
+    statusRow = ui.bar(right, 27);
+    statusRow.setPadding(ui.d(7), 0, ui.d(9), 0);
     status = ui.label("", 12, Ui.GREEN);
     status.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
     status.setSingleLine();
-    statusRow.addView(status, new LinearLayout.LayoutParams(0, -1, 1));
+    statusRow.addView(status, new LinearLayout.LayoutParams(-2, -1));
     summary = ui.label("", 12, Ui.MUTED);
     summary.setSingleLine();
     summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
     statusRow.addView(summary, new LinearLayout.LayoutParams(0, -1, 1));
     summary.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
     panel = new FrameLayout(this);
-    detail.addView(panel, new LinearLayout.LayoutParams(-1, 0, 1));
-    ui.line(root);
-    extraTools = ui.bar(root, 48);
-    ui.tool(extraTools, FIRST, "首局", "跳到开始局面", () -> browse(0));
-    playControl = ui.tool(extraTools, PLAY, "播放", "播放或暂停当前线路", this::playback);
-    ui.tool(extraTools, LAST, "末局", "跳到线路末着", () -> browse(Integer.MAX_VALUE));
-    ui.tool(extraTools, FEN, "导入FEN", "输入或粘贴局面 FEN", menus::inputFen);
-    ui.tool(extraTools, COPY, "复制FEN", "复制当前局面 FEN", () -> copyText("FEN", game.pos().fen()));
-    ui.tool(extraTools, OPEN, "打开", "打开棋谱文件", () -> files.pick(DocumentActions.OPEN));
-    ui.tool(extraTools, UNDO, "悔棋", "悔回自己的上一手", this::undoMove);
-    extraTools.setVisibility(expanded ? View.VISIBLE : View.GONE);
-    bottomTools = ui.bar(root, 53);
-    expandControl =
-        ui.tool(
-            bottomTools,
-            MORE,
-            "更多",
-            "展开或收起棋谱工具",
-            () -> {
-              expanded = !expanded;
-              extraTools.setVisibility(expanded ? View.VISIBLE : View.GONE);
-              expandControl.setText(expanded ? "收起" : "更多");
-              expandControl.mark(expanded);
-            });
-    expandControl.setText(expanded ? "收起" : "更多");
-    expandControl.mark(expanded);
+    right.addView(panel, new LinearLayout.LayoutParams(-1, 0, 1));
+    drawBoard();
+    updateStatus();
+    drawPanel();
+  }
+
+  private void buildMoveBar() {
+    LinearLayout moves = ui.bar(detail, 51);
+    ui.tool(moves, FIRST, "开局", "跳到开始局面", () -> browse(0));
     previousControl =
-        ui.tool(bottomTools, PREV, "上一步", "上一着，长按悔棋", () -> browse(Math.max(0, game.ply() - 1)));
+        ui.tool(moves, PREV, "上一步", "上一着，长按悔棋", () -> browse(Math.max(0, game.ply() - 1)));
     previousControl.setOnLongClickListener(
         v -> {
           undoMove();
           return true;
         });
-    nextControl = ui.tool(bottomTools, NEXT, "下一步", "下一着，长按选择变招", () -> browse(game.ply() + 1));
+    nextControl = ui.tool(moves, NEXT, "下一步", "下一着，长按选择变招", () -> browse(game.ply() + 1));
     nextControl.setOnLongClickListener(
         v -> {
           menus.branches();
           return true;
         });
-    ui.tool(bottomTools, EDIT, "摆子", "编辑棋盘局面", this::editCurrentPosition);
-    ui.tool(bottomTools, SAVE, "存谱", "保存当前棋谱", () -> files.save(false));
-    ui.tool(bottomTools, TURN, "换先", "交换当前局面行棋方", this::changeTurn);
-    // Consume a hold so lifting the finger does not open the photo picker.
-    ui.tool(bottomTools, PHOTO, "识图", "从系统相册选择棋盘图片", () -> files.pick(DocumentActions.IMAGE))
-        .setOnLongClickListener(v -> true);
-    drawBoard();
-    updateStatus();
-    drawPanel();
+    ui.tool(moves, LAST, "末局", "跳到线路末着", () -> browse(Integer.MAX_VALUE));
+    ui.tool(moves, FLIP, "翻转", "翻转棋盘视角", this::flip);
+    hintControl =
+        ui.tool(
+            moves, EYE, "指示线", "显示或隐藏棋步提示箭头",
+            () -> {
+              prefs.set("hints", !prefs.flag("hints", true));
+              drawBoard();
+            });
+    expandControl =
+        ui.tool(moves, MORE, "更多", "展开或收起棋谱工具", () -> showExtraTools(!expanded));
+    for (int i = 0; i < moves.getChildCount(); i++)
+      ((ToolButton) moves.getChildAt(i)).styleMove();
+
+    extraTools = ui.col();
+    detail.addView(extraTools, -1, -2);
+    LinearLayout actions = ui.bar(extraTools, 47);
+    ui.tool(actions, EDIT, "摆子", "编辑棋盘局面", this::editCurrentPosition);
+    ui.tool(actions, SAVE, "存谱", "保存当前棋谱", () -> files.save(false));
+    ui.tool(actions, TURN, "换先", "交换当前局面行棋方", this::changeTurn);
+    playControl = ui.tool(actions, PLAY, "播放", "播放或暂停当前线路", this::playback);
+    ui.tool(actions, OPEN, "打开", "打开棋谱文件", () -> files.pick(DocumentActions.OPEN));
+    ui.tool(actions, UNDO, "悔棋", "悔回自己的上一手", this::undoMove);
+    LinearLayout settings = ui.bar(extraTools, 38);
+    ui.rowButton(settings, "导入 FEN", false, menus::inputFen);
+    ui.rowButton(settings, "复制 FEN", false, () -> copyText("FEN", game.pos().fen()));
+    LinearLayout modes = ui.row();
+    modes.setPadding(ui.d(2), ui.d(2), ui.d(2), ui.d(2));
+    modes.setBackground(ui.shape(Ui.BUTTON, 16));
+    ui.cell(settings, modes);
+    for (boolean simple : new boolean[] {false, true}) {
+      TextView choice =
+          ui.choice(
+              simple ? "精简" : "标准",
+              compact == simple,
+              () -> {
+                if (compact != simple) {
+                  compact = simple;
+                  prefs.set("compactPanel", compact);
+                  makeLayout();
+                }
+              });
+      modes.addView(choice, new LinearLayout.LayoutParams(0, -1, 1));
+    }
+    showExtraTools(expanded);
+
+    FrameLayout balance = new FrameLayout(this);
+    balance.setBackgroundColor(0xff36393c);
+    redBalance = new View(this);
+    redBalance.setBackgroundColor(0xffdc5470);
+    redBalance.setPivotX(0);
+    balance.addView(redBalance, -1, -1);
+    detail.addView(balance, -1, ui.d(2));
+  }
+
+  private void showExtraTools(boolean show) {
+    expanded = show;
+    extraTools.setVisibility(show ? View.VISIBLE : View.GONE);
+    expandControl.setText(show ? "收起" : "更多");
+    expandControl.mark(show);
+    if (!landscape) body.requestLayout();
   }
 
   private void undoMove() {
@@ -405,7 +470,9 @@ public final class MainActivity extends Activity {
         });
     analysisControl = addHeaderButton(ANALYSE, "分析", "开始或停止持续分析", this::toggleAnalysis);
     addHeaderButton(ALTERNATIVE, "换招", "换一招", this::alternative);
-    addHeaderButton(FLIP, "翻转", "翻转棋盘视角", this::flip);
+    // Consume a hold so lifting the finger does not open the photo picker.
+    addHeaderButton(PHOTO, "识图", "从系统相册选择棋盘图片", () -> files.pick(DocumentActions.IMAGE))
+        .setOnLongClickListener(v -> true);
   }
 
   private ToolButton addHeaderButton(
@@ -425,47 +492,23 @@ public final class MainActivity extends Activity {
   }
 
   private void renderTabs() {
-    panelTabs.removeAllViews();
-    addTab("分析", 1);
-    addTab("开局库", 2);
-    addTab("导航", 0);
-    LinearLayout modes = ui.row();
-    modes.setPadding(ui.d(2), ui.d(2), ui.d(2), ui.d(2));
-    modes.setBackground(ui.shape(Ui.BUTTON, 15));
-    panelTabs.addView(modes, ui.d(98), ui.d(29));
-    for (boolean simple : new boolean[] {false, true}) {
-      TextView choice =
-          ui.choice(
-              simple ? "精简" : "标准",
-              compact == simple,
-              () -> {
-                if (compact != simple) {
-                  compact = simple;
-                  prefs.set("compactPanel", compact);
-                  makeLayout();
-                }
-              });
-      modes.addView(choice, new LinearLayout.LayoutParams(0, -1, 1));
+    if (panelTabs.getChildCount() == 0) {
+      addTab(BARS, "分析", 1);
+      addTab(BOOK, "开局库", 2);
+      addTab(MENU, "导航", 0);
+      addTab(CHART, "优势图", 3);
+    }
+    for (int i = 0; i < panelTabs.getChildCount(); i++) {
+      ToolButton item = (ToolButton) panelTabs.getChildAt(i);
+      item.mark((int) item.getTag() == tab);
     }
   }
 
-  private void addTab(String title, int value) {
-    boolean on = tab == value || value == 0 && tab == 3;
-    LinearLayout slot = ui.col();
-    slot.setGravity(Gravity.CENTER);
-    panelTabs.addView(slot, new LinearLayout.LayoutParams(0, -1, 1));
-    TextView text = ui.label(title, 15, on ? Ui.GREEN : Ui.INK);
-    text.setGravity(Gravity.CENTER);
-    text.setTypeface(Typeface.DEFAULT, on ? Typeface.BOLD : Typeface.NORMAL);
-    slot.addView(text, new LinearLayout.LayoutParams(-1, 0, 1));
-    View bar = new View(this);
-    bar.setBackground(ui.shape(on ? Ui.GREEN : Color.TRANSPARENT, 2));
-    slot.addView(bar, ui.d(22), ui.d(3));
-    slot.setContentDescription(title + "面板");
-    slot.setSelected(on);
-    slot.setFocusable(true);
-    slot.setOnClickListener(v -> switchTab(value));
-    text.setOnClickListener(v -> switchTab(value));
+  private void addTab(ToolButton.Icon icon, String title, int value) {
+    ToolButton item = new ToolButton(this, icon, title, title + "面板", () -> switchTab(value));
+    item.setTag(value);
+    item.styleTab(ui);
+    panelTabs.addView(item, new LinearLayout.LayoutParams(-1, 0, 1));
   }
 
   private void switchTab(int value) {
@@ -526,6 +569,8 @@ public final class MainActivity extends Activity {
             + (thinking ? "  ·  计算中" : paused && !analysis ? "  ·  已暂停" : ""));
     CharSequence s = message.isEmpty() ? modeText() + "  ·  第 " + game.pos().round + " 回合" : message;
     Engine.Info info = lines.get(1);
+    Integer score = info == null ? game.node().getScore() : info.redScore(game.pos().red);
+    redBalance.setScaleX(score == null ? .5f : .5f + .49f * (float) Math.tanh(score / 500d));
     if (thinking && info != null && info.depth > 0)
       s = TextUtils.concat("深度 " + info.depth + "   ", liveScore(info));
     summary.setSingleLine(true);
@@ -541,6 +586,7 @@ public final class MainActivity extends Activity {
   }
 
   void drawBoard() {
+    if (hintControl != null) hintControl.mark(prefs.flag("hints", true));
     board.position = editing ? new Position(draft, draftRed) : game.pos();
     board.selected = editing ? editSelected : selected;
     board.reviewSquares = editing ? reviewSquares : null;
@@ -593,27 +639,31 @@ public final class MainActivity extends Activity {
           new LinearLayout.LayoutParams(-1, 0, 1));
       return;
     }
-    LinearLayout content = ui.col();
-    panel.addView(content);
-    if (!compact) {
-      LinearLayout r = ui.bar(content, 36);
-      ui.rowButton(r, "导入本地库", false, () -> files.pick(DocumentActions.BOOK));
-      ui.rowButton(r, "库招设置", false, menus::bookSettings);
-      ui.rowButton(r, "本地库管理", false, menus::bookList);
-    }
-    LinearLayout labels = ui.bar(content, 25);
-    bookColumns(labels, "招法", "胜率", "分数", true);
-    ui.line(content);
+    drawBooks();
+  }
+
+  private void drawBooks() {
     ScrollView scroll = new ScrollView(this);
     LinearLayout rows = ui.col();
     scroll.addView(rows);
-    content.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-    if (candidates.rows.isEmpty()) {
+    panel.addView(scroll);
+    if (!compact || !hasBooks()) {
+      LinearLayout actions = ui.bar(rows, 40);
+      ui.rowButton(actions, "导入本地库", false, () -> files.pick(DocumentActions.BOOK));
+      ui.rowButton(actions, "库招设置", false, menus::bookSettings);
+      ui.rowButton(actions, "本地库管理", false, menus::bookList);
+      for (int i = 0; i < actions.getChildCount(); i++) {
+        TextView button = (TextView) actions.getChildAt(i);
+        button.setMaxLines(1);
+        button.setPadding(ui.d(2), 0, ui.d(2), 0);
+        button.setAutoSizeTextTypeUniformWithConfiguration(
+            9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+      }
+    }
+    if (candidates.rows.isEmpty() && candidates.errors.isEmpty()) {
       TextView empty =
           ui.label(
-              prefs.list("books").isEmpty() && !prefs.flag("cloud", false)
-                  ? "尚未添加本地开局库"
-                  : "当前局面暂无库招",
+              hasBooks() ? "当前局面暂无库招" : "尚未添加本地开局库",
               14,
               Ui.MUTED);
       empty.setPadding(ui.d(13), ui.d(10), ui.d(8), ui.d(6));
@@ -621,28 +671,30 @@ public final class MainActivity extends Activity {
       rows.addView(empty);
     }
     for (String e : candidates.errors) rows.addView(ui.label(e, 13, Ui.ACCENT));
+    String source = null;
     for (BookData b : candidates.rows) {
-      LinearLayout row = ui.bar(rows, 36);
+      if (source == null || (!compact && !source.equals(b.getSource()))) {
+        source = b.getSource();
+        if (!compact) {
+          TextView name = ui.label(source, 12, Ui.panelAccent());
+          name.setPadding(ui.d(10), ui.d(5), ui.d(8), ui.d(1));
+          rows.addView(name);
+        }
+        bookColumns(ui.bar(rows, 25), "招法", "胜率", "胜 / 和 / 负", "分数", true);
+        ui.line(rows);
+      }
+      boolean stats = b.getWinNum() > 0 || b.getDrawNum() > 0 || b.getLoseNum() > 0;
+      LinearLayout row = ui.bar(rows, 39);
+      String counts = stats ? b.getWinNum() + " / " + b.getDrawNum() + " / " + b.getLoseNum() : "—";
       bookColumns(
           row,
           game.pos().notation(b.getMove()),
-          String.format(Locale.ROOT, "%.1f%%", b.getWinRate()),
-          String.valueOf(b.getScore()),
-          false);
+          stats || "云库".equals(b.getSource()) || b.getWinRate() != 0
+              ? String.format(Locale.ROOT, "%.1f%%", b.getWinRate()) : "—",
+          counts, String.valueOf(b.getScore()), false);
       row.setOnClickListener(v -> humanMove(b.getMove()));
-      if (!compact) {
-        TextView meta =
-            ui.label(
-                b.getSource()
-                    + "     胜 "
-                    + b.getWinNum()
-                    + "  和 "
-                    + b.getDrawNum()
-                    + "  负 "
-                    + b.getLoseNum()
-                    + (b.getNote() == null ? "" : "    " + b.getNote()),
-                12,
-                Ui.MUTED);
+      if (!compact && !TextUtils.isEmpty(b.getNote())) {
+        TextView meta = ui.label(b.getNote(), 12, Ui.MUTED);
         meta.setPadding(ui.d(14), 0, ui.d(8), ui.d(4));
         rows.addView(meta);
       }
@@ -651,11 +703,20 @@ public final class MainActivity extends Activity {
   }
 
   private void bookColumns(
-      LinearLayout row, String move, String percent, String score, boolean head) {
-    for (String txt : new String[] {move, percent, score}) {
-      TextView v = ui.label(txt, head ? 12 : 15, head ? Ui.MUTED : Ui.INK);
+      LinearLayout row, String move, String percent, String counts, String score, boolean head) {
+    String[] labels = compact
+        ? new String[] {move, percent, score} : new String[] {move, percent, counts, score};
+    for (int i = 0; i < labels.length; i++) {
+      boolean totals = !compact && i == 2;
+      int size = head ? 12 : totals ? 13 : 15;
+      TextView v = ui.label(labels[i], size, head || totals ? Ui.MUTED : Ui.INK);
+      if (!head && i == 0 && game.pos().red) v.setTextColor(Ui.scoreColor(true));
       v.setGravity(Gravity.CENTER);
-      row.addView(v, new LinearLayout.LayoutParams(0, -1, 1));
+      v.setMaxLines(totals ? 2 : 1);
+      v.setAutoSizeTextTypeUniformWithConfiguration(
+          9, size, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+      float weight = compact ? 1 : totals ? 1.6f : i == 0 ? 1.2f : i == 1 ? 1 : .75f;
+      row.addView(v, new LinearLayout.LayoutParams(0, -1, weight));
     }
   }
 
@@ -666,7 +727,6 @@ public final class MainActivity extends Activity {
     ui.rowButton(actions, "注解", false, menus::note);
     ui.rowButton(actions, "变招 " + game.node().getList().size(), false, menus::branches);
     ui.rowButton(actions, scoring ? "停止打分" : "打分", false, this::scoreLine);
-    ui.rowButton(actions, "局势图", false, () -> switchTab(3));
     String note = game.node().getRemark();
     if (!compact && note != null && !note.isEmpty()) {
       TextView t = ui.label(note, prefs.number("noteSize", 15), Ui.ACCENT);
@@ -716,12 +776,16 @@ public final class MainActivity extends Activity {
                 }
                 ManualRecord m = line.get(ply);
                 CharSequence label = m.getCnMove() == null ? m.getMove() : m.getCnMove();
-                if (!compact && m.getScore() != null)
-                  label = TextUtils.concat(label, "  ", scoreLabel(m.getScore()));
+                if (!compact && m.getScore() != null) {
+                  String separator = parent.getWidth() < ui.d(330) ? "\n" : "  ";
+                  label = TextUtils.concat(label, separator, scoreLabel(m.getScore()));
+                }
                 if (m.getRemark() != null && !m.getRemark().isEmpty()) label = TextUtils.concat(label, "  ✎");
                 TextView t = ui.label(label, 15, ply == game.ply() ? Ui.GREEN : Ui.INK);
                 t.setGravity(Gravity.CENTER);
-                t.setSingleLine();
+                t.setMaxLines(2);
+                t.setAutoSizeTextTypeUniformWithConfiguration(
+                    10, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
                 t.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 t.setBackground(ui.shape(ply == game.ply() ? Ui.ACTIVE : Color.TRANSPARENT, 6));
                 t.setOnClickListener(v -> browse(ply));
@@ -926,32 +990,42 @@ public final class MainActivity extends Activity {
     }
     boolean bookPlay =
         automated && !scoring && !analysis && excluded.isEmpty() && prefs.flag("bookMoves", true);
-    boolean hasBooks = (prefs.flag("cloud", false) || !prefs.list("books").isEmpty());
-    if (foreground && (bookPlay || tab == 2) && hasBooks) {
-      Position p = Position.parse(game.pos().fen());
-      int ply = game.ply();
-      bookWorker.execute(
-          () -> {
-            if (token != epoch || closed) return;
-            Books.Result result = books.query(p, ply);
-            main.post(
-                () -> {
-                  if (token != epoch || closed) return;
-                  candidates = result;
-                  if (tab == 2) drawPanel();
-                  if (bookPlay && !result.rows.isEmpty() && game.pos().engineProblem() == null) {
-                    thinking = true;
-                    message = "开局库";
-                    updateStatus();
-                    delayedMove(token, result.rows.get(0).getMove(), true);
-                  } else if (search) startSearch(token);
-                });
-          });
+    if (foreground && (bookPlay || tab == 2) && hasBooks()) {
+      queryBooks(token, bookPlay, search);
     } else if (search) startSearch(token);
   }
 
+  private boolean hasBooks() {
+    return prefs.flag("cloud", false) || !prefs.list("books").isEmpty();
+  }
+
   private void inspectBooks() {
-    if (tab == 2 && !thinking && !editing) refreshSearch();
+    // Opening the tab during a live search must neither cancel nor restart that search.
+    if (foreground && !editing && !closed && bookEpoch != epoch && hasBooks())
+      queryBooks(epoch, false, false);
+  }
+
+  private void queryBooks(int token, boolean bookPlay, boolean search) {
+    bookEpoch = token;
+    Position p = Position.parse(game.pos().fen());
+    int ply = game.ply();
+    bookWorker.execute(
+        () -> {
+          if (token != epoch || closed) return;
+          Books.Result result = books.query(p, ply);
+          main.post(
+              () -> {
+                if (token != epoch || closed) return;
+                candidates = result;
+                if (tab == 2) drawPanel();
+                if (bookPlay && !result.rows.isEmpty() && game.pos().engineProblem() == null) {
+                  thinking = true;
+                  message = "开局库";
+                  updateStatus();
+                  delayedMove(token, result.rows.get(0).getMove(), true);
+                } else if (search) startSearch(token);
+              });
+        });
   }
 
   private boolean requireEngine() {
@@ -1713,6 +1787,7 @@ public final class MainActivity extends Activity {
   @Override
   public void onBackPressed() {
     if (editing) cancelEditor();
+    else if (expanded) showExtraTools(false);
     else if (parentGame != null) exitStudy();
     else {
       if (analysis) stopEngineAndPlayback();

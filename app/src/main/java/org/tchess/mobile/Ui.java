@@ -45,6 +45,10 @@ final class Ui {
     return l;
   }
 
+  static int panelAccent() {
+    return PAPER == 0xff19251f ? GREEN : 0xff096f70;
+  }
+
   static int scoreColor(boolean red) {
     return red ? (PAPER == 0xff19251f ? 0xffffa79a : 0xffbd3029) : 0xff202020;
   }

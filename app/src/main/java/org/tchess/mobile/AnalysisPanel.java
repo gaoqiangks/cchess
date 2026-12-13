@@ -16,6 +16,7 @@ final class AnalysisPanel extends ScrollView {
   private final Ui ui;
   private final TextView empty;
   private final LinearLayout rows;
+  private int columns = 4;
   private final Map<Integer, Line> visible = new LinkedHashMap<>();
 
   AnalysisPanel(MainActivity a) {
@@ -23,11 +24,24 @@ final class AnalysisPanel extends ScrollView {
     this.a = a;
     ui = a.ui;
     rows = ui.col();
-    rows.setPadding(ui.d(8), 0, ui.d(8), ui.d(5));
+    rows.setPadding(ui.d(4), ui.d(3), ui.d(7), ui.d(5));
     addView(rows);
     empty = ui.label("", 14, Ui.MUTED);
     empty.setPadding(0, ui.d(7), 0, 0);
     rows.addView(empty);
+  }
+
+  @Override
+  protected void onSizeChanged(int w, int h, int oldWidth, int oldHeight) {
+    super.onSizeChanged(w, h, oldWidth, oldHeight);
+    // In narrow split-screen layouts keep a complete pair of moves on each row.
+    int count = w < ui.d(236) ? 2 : 4;
+    if (columns == count) return;
+    columns = count;
+    for (Line line : visible.values()) {
+      line.grid.removeAllViews();
+      line.layoutMoves();
+    }
   }
 
   void display(Map<Integer, Engine.Info> infos, boolean compact, String message) {
@@ -70,8 +84,10 @@ final class AnalysisPanel extends ScrollView {
 
   private CharSequence metrics(Engine.Info info, boolean multiple) {
     String prefix = multiple ? "线路" + info.line + "  " : "";
-    return TextUtils.concat(prefix + "深度:" + info.depth + " 分数:", a.liveScore(info),
-        String.format(Locale.ROOT, " NPS:%s 时间:%.2f秒", rate(info.nps), info.time / 1000d));
+    String value = info.score == null ? "—" : (info.mate ? "#" : "") + info.score;
+    return TextUtils.concat(prefix + "深度:" + info.depth + " 分数:" + value,
+        String.format(Locale.ROOT, " NPS:%s 时间:%.2f秒  ", rate(info.nps), info.time / 1000d),
+        a.liveScore(info));
   }
 
   private final class Line {
@@ -82,7 +98,12 @@ final class AnalysisPanel extends ScrollView {
     boolean wasCompact;
 
     Line() {
-      title = ui.label("", 13, Ui.GREEN);
+      title = ui.label("", 13, Ui.panelAccent());
+      title.setMaxLines(2);
+      if (android.os.Build.VERSION.SDK_INT >= 29)
+        title.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED);
+      title.setAutoSizeTextTypeUniformWithConfiguration(
+          10, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
       title.setPadding(ui.d(3), ui.d(5), 0, ui.d(4));
       view.addView(title);
       view.addView(grid);
@@ -98,33 +119,38 @@ final class AnalysisPanel extends ScrollView {
       wasCompact = compact;
       int space = info.pv.indexOf(' ');
       first = space < 0 ? info.pv : info.pv.substring(0, space);
+      layoutMoves();
+    }
+
+    void layoutMoves() {
       List<String> moves =
-          a.game.pos().variationMoves(info.pv, compact ? 4 : Integer.MAX_VALUE, true);
-      int count = (moves.size() + 3) / 4;
+          a.game.pos().variationMoves(previous, wasCompact ? 4 : Integer.MAX_VALUE, true);
+      int count = (moves.size() + columns - 1) / columns;
       while (grid.getChildCount() < count) {
         LinearLayout row = ui.row();
-        for (int i = 0; i < 4; i++) {
-          TextView cell = ui.label("", 16, Ui.INK);
-          cell.setSingleLine();
+        for (int i = 0; i < columns; i++) {
+          TextView cell = ui.label("", 15, Ui.INK);
+          cell.setMaxLines(1);
+          cell.setPadding(ui.d(3), 0, ui.d(3), 0);
           cell.setGravity(Gravity.CENTER);
           cell.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
           cell.setAutoSizeTextTypeUniformWithConfiguration(
-              10, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+              10, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
           if (grid.getChildCount() == 0 && i == 0) {
             cell.setOnClickListener(
                 v -> {
                   if (a.game.pos().legal(first)) a.humanMove(first);
                 });
           }
-          LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.d(37), 1);
-          lp.setMargins(ui.d(2), ui.d(2), ui.d(2), ui.d(2));
+          LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.d(36), 1);
+          lp.setMargins(ui.d(1.5f), ui.d(1.5f), ui.d(1.5f), ui.d(1.5f));
           row.addView(cell, lp);
         }
         grid.addView(row);
       }
       while (grid.getChildCount() > count) grid.removeViewAt(grid.getChildCount() - 1);
-      for (int i = 0; i < count * 4; i++) {
-        TextView cell = (TextView) ((LinearLayout) grid.getChildAt(i / 4)).getChildAt(i % 4);
+      for (int i = 0; i < count * columns; i++) {
+        TextView cell = (TextView) ((LinearLayout) grid.getChildAt(i / columns)).getChildAt(i % columns);
         if (i >= moves.size()) {
           cell.setVisibility(View.INVISIBLE);
           continue;

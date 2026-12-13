@@ -2,7 +2,6 @@ package com.sojourners.chess.openbook;
 
 import com.sojourners.chess.board.ChessBoard;
 import com.sojourners.chess.model.BookData;
-import com.sojourners.chess.util.ZobristUtils;
 
 import java.io.File;
 import android.database.Cursor;
@@ -195,27 +194,31 @@ public class XqbOpenBook implements OpenBook {
     }
 
     private List<BookData> BookQuery(XQKEY xqKey) {
-        StringBuilder sql = new StringBuilder("select Id,Move,Score,Win,Draw,Lost,Valid,Memo from book where key=x'");
+        // XQB producers use different column casing. SQLite resolves the names, but
+        // Android's cursor can return the original spelling, so use this projection's order.
+        StringBuilder sql = new StringBuilder(
+                "SELECT move, score, win, draw, lost, memo FROM book WHERE key=x'");
         for (int i = 0; i < xqKey.KeyLen; i++) {
             sql.append(String.format("%02X", xqKey.Key[i] & 0xFF));
         }
-        sql.append("'");
+        sql.append("' AND valid=1");
 
         List<BookData> results = new ArrayList<>();
         try (Cursor rs = connection.rawQuery(sql.toString(), null)) {
             while (rs.moveToNext()) {
                 BookData bd = new BookData();
-                bd.setScore(rs.getInt(rs.getColumnIndexOrThrow("Score")));
-                bd.setWinNum(rs.getInt(rs.getColumnIndexOrThrow("Win")));
-                bd.setDrawNum(rs.getInt(rs.getColumnIndexOrThrow("Draw")));
-                bd.setLoseNum(rs.getInt(rs.getColumnIndexOrThrow("Lost")));
-                int winRate = (int) (10000 * (bd.getWinNum() + bd.getDrawNum() / 2.0d) / (bd.getWinNum() + bd.getDrawNum() + bd.getLoseNum()));
+                int vmove = MirrorMove(rs.getInt(0), xqKey.MirrorUD, xqKey.MirrorLR, xqKey.Rows, xqKey.Cols);
+                bd.setScore(rs.getInt(1));
+                bd.setWinNum(rs.getInt(2));
+                bd.setDrawNum(rs.getInt(3));
+                bd.setLoseNum(rs.getInt(4));
+                long total = (long) bd.getWinNum() + bd.getDrawNum() + bd.getLoseNum();
+                int winRate = total == 0 ? 0
+                        : (int) (10000 * (bd.getWinNum() + bd.getDrawNum() / 2.0d) / total);
                 bd.setWinRate(winRate / 100d);
-                bd.setNote(rs.getString(rs.getColumnIndexOrThrow("Memo")));
-                int vmove = MirrorMove(rs.getInt(rs.getColumnIndexOrThrow("Move")), xqKey.MirrorUD, xqKey.MirrorLR, xqKey.Rows, xqKey.Cols);
+                bd.setNote(rs.getString(5));
                 int from = vmove >> 8;
                 int to = vmove & 0xFF;
-//                System.out.println("move:(row " + (from >> 4) + ",col " + (from & 0xF) + ")->(row " + (to >> 4) + ",col " + (to & 0xF) + "),score:" );
                 bd.setMove(ChessBoard.stepForEngine(from & 0xF, from >> 4, to & 0xF, to >> 4));
 
                 bd.setSource(this.name);

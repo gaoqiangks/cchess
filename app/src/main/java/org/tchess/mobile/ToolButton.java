@@ -37,6 +37,8 @@ final class ToolButton extends TextView {
     COPY,
     OPEN,
     UNDO,
+    BARS,
+    EYE,
     CHART,
     ENGINE,
     BOOK,
@@ -54,7 +56,7 @@ final class ToolButton extends TextView {
   private final float density;
   private final String description;
   private boolean active, marked;
-  private boolean headerStyle;
+  private boolean headerStyle, tabStyle, moveStyle;
   private int selectedFill;
 
   ToolButton(Context context, Icon icon, String label, String description, Runnable action) {
@@ -105,6 +107,57 @@ final class ToolButton extends TextView {
     setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
   }
 
+  void styleMove() {
+    moveStyle = true;
+    setTextSize(11);
+    setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+    setTextColor(new ColorStateList(
+        new int[][] {SELECTED_STATE_SET, EMPTY_STATE_SET}, new int[] {Ui.GREEN, Ui.MUTED}));
+  }
+
+  void styleTab(Ui ui) {
+    tabStyle = true;
+    setPadding(0, 0, 0, 0);
+    setTextSize(12);
+    setTextColor(new ColorStateList(
+        new int[][] {SELECTED_STATE_SET, EMPTY_STATE_SET}, new int[] {Ui.panelAccent(), Ui.MUTED}));
+    StateListDrawable states = new StateListDrawable();
+    states.addState(SELECTED_STATE_SET,
+        ui.shape(Ui.PAPER == 0xff19251f ? Ui.ACTIVE : 0xffd8efed, 11));
+    states.addState(FOCUSED_STATE_SET, tile(ui, Ui.BUTTON, Ui.GREEN));
+    states.addState(EMPTY_STATE_SET, ui.shape(Color.TRANSPARENT, 11));
+    setBackground(new InsetDrawable(new RippleDrawable(
+        ColorStateList.valueOf(0x22628b82), states, null), 0, ui.d(2), 0, ui.d(2)));
+  }
+
+  @Override
+  protected void onSizeChanged(int w, int h, int oldWidth, int oldHeight) {
+    super.onSizeChanged(w, h, oldWidth, oldHeight);
+    if (!tabStyle) return;
+    int size = Math.min(Math.round(21 * density), h - getLineHeight() - Math.round(10 * density));
+    if (size < 14 * density) size = 0;
+    glyph.setBounds(0, 0, size, size);
+    int gap = size == 0 ? 0 : Math.round(2 * density);
+    int inset = Math.max(0, (h - size - gap - getLineHeight()) / 2);
+    setPadding(0, inset, 0, inset);
+    setCompoundDrawablePadding(gap);
+    setCompoundDrawables(null, size == 0 ? null : glyph, null, null);
+  }
+
+  @Override
+  protected void onDraw(Canvas c) {
+    super.onDraw(c);
+    if (tabStyle && active) {
+      pen.setColor(Ui.panelAccent());
+      pen.setStyle(Paint.Style.FILL);
+      c.save();
+      c.translate(getScrollX(), getScrollY());
+      c.drawRoundRect(0, getHeight() * .34f, 3 * density, getHeight() * .66f,
+          1.5f * density, 1.5f * density, pen);
+      c.restore();
+    }
+  }
+
   private GradientDrawable tile(Ui ui, int fill, int stroke) {
     GradientDrawable shape = ui.shape(fill, 8);
     if (stroke != Color.TRANSPARENT) shape.setStroke(ui.d(1), stroke);
@@ -115,6 +168,7 @@ final class ToolButton extends TextView {
     if (marked && value == active) return;
     marked = true;
     active = value;
+    if (tabStyle) setTypeface(Typeface.DEFAULT, value ? Typeface.BOLD : Typeface.NORMAL);
     setSelected(value);
     glyph.invalidateSelf();
     invalidate();
@@ -129,7 +183,8 @@ final class ToolButton extends TextView {
   public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo node) {
     super.onInitializeAccessibilityNodeInfo(node);
     node.setClassName("android.widget.Button");
-    if (icon == Icon.RED || icon == Icon.BLACK || icon == Icon.ANALYSE || icon == Icon.MORE) {
+    if (icon == Icon.RED || icon == Icon.BLACK || icon == Icon.ANALYSE || icon == Icon.MORE
+        || icon == Icon.EYE || tabStyle) {
       node.setCheckable(true);
       node.setChecked(active);
     }
@@ -144,7 +199,7 @@ final class ToolButton extends TextView {
           c.save();
           c.translate(b.left, b.top);
           c.scale(b.width() / 24f, b.height() / 24f);
-          pen.setColor(getCurrentTextColor());
+          pen.setColor(moveStyle && icon != Icon.EYE ? Ui.panelAccent() : getCurrentTextColor());
           pen.setStrokeWidth(1.85f);
           pen.setStrokeCap(Paint.Cap.ROUND);
           pen.setStrokeJoin(Paint.Join.ROUND);
@@ -226,6 +281,13 @@ final class ToolButton extends TextView {
         line(c, 14, 7, 19, 7, 19, 12);
         break;
       case FLIP:
+        if (moveStyle) {
+          line(c, 5, 8, 8, 4, 11, 8);
+          line(c, 8, 5, 8, 17);
+          line(c, 13, 16, 16, 20, 19, 16);
+          line(c, 16, 19, 16, 7);
+          break;
+        }
         c.drawArc(3, 4, 21, 20, 202, 122, false, pen);
         c.drawArc(3, 4, 21, 20, 22, 122, false, pen);
         line(c, 20, 3, 20, 8, 15, 8);
@@ -296,6 +358,21 @@ final class ToolButton extends TextView {
         path.moveTo(4, 10);
         path.cubicTo(14, 7, 21, 10, 20, 19);
         c.drawPath(path, pen);
+        break;
+      case BARS:
+        round(c, 3, 3, 21, 21, 1.5f);
+        line(c, 8, 16, 8, 14);
+        line(c, 12, 16, 12, 11);
+        line(c, 16, 16, 16, 8);
+        break;
+      case EYE:
+        path.reset();
+        path.moveTo(2, 12);
+        path.cubicTo(7, 3, 17, 3, 22, 12);
+        path.cubicTo(17, 21, 7, 21, 2, 12);
+        c.drawPath(path, pen);
+        dot(c, 12, 12, 3);
+        if (!active) line(c, 4, 4, 20, 20);
         break;
       case CHART:
         line(c, 3, 3, 3, 20, 21, 20);
