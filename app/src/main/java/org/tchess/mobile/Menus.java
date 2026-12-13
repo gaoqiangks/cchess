@@ -45,7 +45,8 @@ final class Menus {
 
   void main() {
     Runnable[] actions = {
-      a.files::myRecords, this::records, this::engine, this::books, this::imageTools,
+      a.files::myRecords, this::records, this::engine, this::books, a::toggleBlind,
+      this::imageTools,
       this::appearance, this::help
     };
     ToolButton.Icon[] icons = {
@@ -53,12 +54,15 @@ final class Menus {
       ToolButton.Icon.BOOK,
       ToolButton.Icon.ENGINE,
       ToolButton.Icon.OPEN,
+      ToolButton.Icon.EYE,
       ToolButton.Icon.PHOTO,
       ToolButton.Icon.SETTINGS,
       ToolButton.Icon.HELP
     };
     ui.drawer(
-        new String[] {"我的棋谱", "棋谱管理", "引擎管理", "开局库", "图片工具", "外观与布局", "使用说明与版本"},
+        new String[] {
+          "我的棋谱", "棋谱管理", "引擎管理", "开局库", a.blind ? "退出盲棋" : "盲棋", "图片工具", "外观与布局", "使用说明与版本"
+        },
         icons,
         i -> actions[i].run());
   }
@@ -928,6 +932,7 @@ final class Menus {
             ui.message(
                 "手机操作",
                 "点选棋子和落点即可走棋，也可拖动。顶部「红方」「黑方」独立切换引擎执子，亮起表示该方由电脑走。长按其中一个可选择对弈方式。底栏可直接摆子、存谱、换先或识图。点「更多」可播放、悔棋、打开棋谱、开关指示线或切换标准与精简模式。\n\n"
+                    + "点「菜单 → 盲棋」隐藏棋子和棋盘提示，照常点选或拖动走棋。上一着显示在棋盘下方。点「菜单 → 退出盲棋」恢复显示。\n\n"
                     + "点底部「识图」可从系统相册选择棋局图片；核对棋子、设置先手后点「完成」。回到旧棋步再走另一着会保存为变招。推演棋盘可单独使用，返回时可选择将推演线路写入主谱。\n\n"
                     + "本地对弈与图片识别可在飞行模式使用。云库在启用后向所选服务发送局面。"),
         () -> link("https://github.com/sojourners/public-Xiangqi/blob/V2.0/MANUAL.md"),

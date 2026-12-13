@@ -51,14 +51,11 @@ final class AnalysisPanel extends ScrollView {
     empty.setClickable(setup);
     empty.setTextColor(setup ? Ui.GREEN : Ui.MUTED);
     String last = a.game.node().getCnMove();
-    empty.setText(
-        setup
-            ? "点此导入皮卡鱼棋力权重"
-            : !message.isEmpty()
-                ? message
-                : a.analysis
-                    ? "正在计算推荐着法…"
-                    : a.game.ply() > 0 && last != null ? "上一着  " + last : "初始局面");
+    if (setup) empty.setText("点此导入皮卡鱼棋力权重");
+    else if (!message.isEmpty()) empty.setText(message);
+    else if (a.analysis) empty.setText("正在计算推荐着法…");
+    else if (a.blind) empty.setText("依次点起点和落点，或直接拖动走棋。再点起点可取消。");
+    else empty.setText(a.game.ply() > 0 && last != null ? "上一着  " + last : "初始局面");
     HashSet<Integer> kept = new HashSet<>();
     for (Engine.Info info : infos.values()) {
       if (compact && !kept.isEmpty()) break;

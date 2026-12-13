@@ -355,6 +355,72 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     assertFalse(ui(() -> a.editing));
   }
 
+  private void dragSquare(int x, int y, int destX, int destY) throws Exception {
+    float[] from = screenPoint(x, y), to = screenPoint(destX, destY);
+    long down = SystemClock.uptimeMillis();
+    touch(down, MotionEvent.ACTION_DOWN, from);
+    touch(down, MotionEvent.ACTION_MOVE, to);
+    touch(down, MotionEvent.ACTION_UP, to);
+    getInstrumentation().waitForIdleSync();
+  }
+
+  private void assertBoardImage(boolean blind) throws Exception {
+    ui(() -> {
+      assertEquals(blind, a.board.blind);
+      BoardView reference = new BoardView(a, a.prefs, null);
+      reference.flipped = a.board.flipped;
+      reference.position = blind ? new Position(Position.empty(), true) : a.game.pos();
+      if (!blind) reference.lastMove = a.board.lastMove;
+      Bitmap actual = a.board.image(), expected = reference.image();
+      try {
+        assertTrue(blind ? "盲棋应只显示空棋盘" : "明棋应恢复当前局面", expected.sameAs(actual));
+      } finally {
+        actual.recycle();
+        expected.recycle();
+      }
+      return null;
+    });
+  }
+
+  public void testBlindPlayHidesBoardAndPreservesMoves() throws Exception {
+    initial();
+    click("黑方");
+    click("优势图面板");
+    click("菜单");
+    assertTrue(dialogText("盲棋").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    waitFor(() -> a.hasWindowFocus() && a.board.blind);
+    assertBoardImage(true);
+    tapSquare(7, 7);
+    tapSquare(4, 7);
+    assertEquals("h2e2", ui(() -> a.game.history()));
+    assertBoardImage(true);
+    ui(() -> {
+      String move = a.game.node().getCnMove();
+      assertNotNull(find(a.getWindow().getDecorView(), v -> v instanceof TextView
+          && ((TextView) v).getText().toString().contains(move)));
+      return null;
+    });
+
+    click("翻转");
+    assertTrue(ui(() -> a.board.flipped));
+    // With black at the bottom, h7 is on the second file from the left.
+    dragSquare(1, 7, 2, 6);
+    assertEquals("斜走炮不得生效", "h2e2", ui(() -> a.game.history()));
+    dragSquare(1, 7, 4, 7);
+    assertEquals("h2e2 h7e7", ui(() -> a.game.history()));
+    assertBoardImage(true);
+    click("翻转");
+    click("摆子");
+    assertBoardImage(false);
+    click("取消");
+    assertBoardImage(true);
+    click("菜单");
+    assertTrue(dialogText("退出盲棋").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    waitFor(() -> a.hasWindowFocus() && !a.board.blind);
+    assertEquals("h2e2 h7e7", ui(() -> a.game.history()));
+    assertBoardImage(false);
+  }
+
   public void testBoardHoldIsQuietAndCanBecomeADrag() throws Exception {
     initial();
     click("黑方");

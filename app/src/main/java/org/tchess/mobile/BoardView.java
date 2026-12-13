@@ -22,7 +22,7 @@ final class BoardView extends View {
   Position position = Position.parse(Position.START);
   int selected = -1;
   BitSet reviewSquares;
-  boolean flipped;
+  boolean flipped, blind;
   String lastMove = "";
   List<MoveArrow> hints = Collections.emptyList(), branches = Collections.emptyList();
   List<Integer> targets = Collections.emptyList();
@@ -193,6 +193,16 @@ final class BoardView extends View {
   void drawBoard(Canvas c, float width, float height) {
     geometry(width, height);
     drawSurface(c, ThemeArt.selected(prefs, true));
+    if (blind) {
+      // The same gesture must look identical on an occupied or an empty square.
+      int from = dragging ? downSquare : selected;
+      if (from >= 0) corners(c, from, 0xffa92e22, .42f);
+      if (dragging) {
+        int to = hit(fingerX, fingerY);
+        if (to >= 0 && to != from) corners(c, to, Ui.GREEN, .4f);
+      }
+      return;
+    }
     String style = ThemeArt.selected(prefs, false);
     for (int i = 0; i < 90; i++) {
       char piece = position.at(i);
@@ -454,7 +464,7 @@ final class BoardView extends View {
           removeCallbacks(hold);
           if (!dragging && !longPressed && downSquare >= 0 && input.draggable(downSquare)) {
             dragging = true;
-            dragTargets = freePlacement ? Collections.emptyList() : position.targets(downSquare);
+            dragTargets = freePlacement || blind ? Collections.emptyList() : position.targets(downSquare);
           }
         }
         if (dragging) invalidate();

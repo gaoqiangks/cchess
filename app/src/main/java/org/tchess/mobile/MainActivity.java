@@ -92,7 +92,7 @@ public final class MainActivity extends Activity {
   }
 
   Mode mode = Mode.HUMAN_RED;
-  boolean analysis, paused, foreground, closed, editing, playing, scoring;
+  boolean analysis, paused, foreground, closed, editing, playing, scoring, blind;
   boolean scratchFlip;
   private boolean once, thinking;
   private int analysisRetryMs = 1000;
@@ -115,6 +115,7 @@ public final class MainActivity extends Activity {
     super.onCreate(state);
     ui = new Ui(this);
     prefs = new Preferences(this);
+    blind = state != null && state.getBoolean("blind");
     analysis = Boolean.TRUE.equals(getLastNonConfigurationInstance());
     tab = Math.max(0, Math.min(3, prefs.number("panelTab", 1)));
     compact = prefs.flag("compactPanel", false);
@@ -260,16 +261,18 @@ public final class MainActivity extends Activity {
                   moveDraftPiece(from, to);
                   clearDraftSelection();
                   redrawDraft();
-                } else if (canTouch())
-                  humanMove(Position.move(from, to));
+                } else if (canTouch()) {
+                  if (blind) blindMove(from, to);
+                  else humanMove(Position.move(from, to));
+                }
               }
 
               public boolean draggable(int at) {
-                return editing
-                    ? draft[at / 9][at % 9] != ' '
-                    : canTouch()
-                        && game.pos().at(at) != ' '
-                        && Character.isUpperCase(game.pos().at(at)) == game.pos().red;
+                if (editing) return draft[at / 9][at % 9] != ' ';
+                if (!canTouch()) return false;
+                if (blind) return true;
+                char piece = game.pos().at(at);
+                return piece != ' ' && Character.isUpperCase(piece) == game.pos().red;
               }
 
               public void editorTools() {
@@ -562,13 +565,22 @@ public final class MainActivity extends Activity {
     }
   }
 
+  void toggleBlind() {
+    blind = !blind;
+    selected = -1;
+    drawBoard();
+    updateStatus();
+    drawPanel();
+  }
+
   private void updateStatus() {
     if (editing || status == null) return;
     statusRow.setVisibility(
-        prefs.flag("status", true) && !(analysis && tab == 1) ? View.VISIBLE : View.GONE);
+        blind || prefs.flag("status", true) && !(analysis && tab == 1) ? View.VISIBLE : View.GONE);
     String turn = game.pos().red ? "红方" : "黑方";
     status.setText(
-        (parentGame == null ? "" : "推演 · ")
+        (blind ? "盲棋 · " : "")
+            + (parentGame == null ? "" : "推演 · ")
             + turn
             + (game.pos().checked() ? "应将" : "行棋")
             + (thinking ? "  ·  计算中" : paused && !analysis ? "  ·  已暂停" : ""));
@@ -580,7 +592,11 @@ public final class MainActivity extends Activity {
       s = TextUtils.concat("深度 " + info.depth + "   ", liveScore(info));
     summary.setSingleLine(true);
     summary.setMaxWidth(ui.d(205));
-    summary.setText(prefs.flag("status", true) ? s : "");
+    if (blind && game.ply() > 0 && (message.isEmpty() || thinking))
+      s = "上一着  " + game.node().getCnMove();
+    summary.setAccessibilityLiveRegion(
+        blind ? View.ACCESSIBILITY_LIVE_REGION_POLITE : View.ACCESSIBILITY_LIVE_REGION_NONE);
+    summary.setText(blind || prefs.flag("status", true) ? s : "");
     redControl.mark(mode == Mode.HUMAN_BLACK || mode == Mode.BOTH_ENGINE);
     blackControl.mark(mode == Mode.HUMAN_RED || mode == Mode.BOTH_ENGINE);
     analysisControl.mark(analysis);
@@ -591,15 +607,20 @@ public final class MainActivity extends Activity {
   }
 
   void drawBoard() {
-    if (hintControl != null) hintControl.mark(prefs.flag("hints", true));
+    board.blind = blind && !editing;
+    if (hintControl != null) {
+      hintControl.available(!board.blind);
+      hintControl.mark(!board.blind && prefs.flag("hints", true));
+    }
     board.position = editing ? new Position(draft, draftRed) : game.pos();
     board.selected = editing ? editSelected : selected;
     board.reviewSquares = editing ? reviewSquares : null;
+    boolean showMoves = !editing && !blind;
     board.targets =
-        (!editing && selected >= 0) ? game.pos().targets(selected) : Collections.emptyList();
-    board.lastMove = editing || game.node().getMove() == null ? "" : game.node().getMove();
+        showMoves && selected >= 0 ? game.pos().targets(selected) : Collections.emptyList();
+    board.lastMove = showMoves && game.node().getMove() != null ? game.node().getMove() : "";
     List<MoveArrow> branches = new ArrayList<>();
-    if (!editing && prefs.flag("showBranches", true) && game.node().getList().size() > 1) {
+    if (showMoves && prefs.flag("showBranches", true) && game.node().getList().size() > 1) {
       int index = 1;
       for (ManualRecord m : game.node().getList()) {
         if (board.position.legal(m.getMove())) branches.add(MoveArrow.branch(m.getMove(), index));
@@ -608,7 +629,7 @@ public final class MainActivity extends Activity {
     }
     board.branches = branches;
     board.hints =
-        editing || !prefs.flag("hints", true)
+        !showMoves || !prefs.flag("hints", true)
             ? Collections.emptyList()
             : MoveArrow.recommendations(board.position, lines.values(), prefs.hintMovesPerSide());
     board.invalidate();
@@ -625,7 +646,8 @@ public final class MainActivity extends Activity {
         analysisView = new AnalysisPanel(this);
         panel.addView(analysisView);
       }
-      analysisView.display(lines, compact, message);
+      // Only an explicit analysis request should show engine lines during blind play.
+      analysisView.display(blind && !analysis ? Collections.emptyMap() : lines, compact, message);
       return;
     }
     panel.removeAllViews();
@@ -857,12 +879,29 @@ public final class MainActivity extends Activity {
       notice("正在由引擎行棋，可在对弈方式中暂停");
       return;
     }
+    if (blind) {
+      if (selected < 0) {
+        selected = square;
+        drawBoard();
+      } else blindMove(selected, square);
+      return;
+    }
     Position p = game.pos();
     if (selected >= 0 && humanMove(Position.move(selected, square)) != Position.MoveStatus.ILLEGAL)
       return;
     if (p.at(square) != ' ' && Character.isUpperCase(p.at(square)) == p.red)
       selected = selected == square ? -1 : square;
     else selected = -1;
+    drawBoard();
+  }
+
+  private void blindMove(int from, int to) {
+    selected = -1;
+    if (from != to) {
+      Position.MoveStatus result = humanMove(Position.move(from, to));
+      if (result == Position.MoveStatus.LEGAL) return;
+      if (result == Position.MoveStatus.ILLEGAL) notice("走法无效，请重新选点");
+    }
     drawBoard();
   }
 
@@ -1777,6 +1816,7 @@ public final class MainActivity extends Activity {
   protected void onSaveInstanceState(Bundle b) {
     super.onSaveInstanceState(b);
     files.state(b);
+    b.putBoolean("blind", blind);
     if (editing) {
       b.putString("draft", new Position(draft, draftRed).fen());
       if (imageViewFlipped != null) b.putBoolean("imageViewFlipped", imageViewFlipped);
