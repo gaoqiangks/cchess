@@ -445,6 +445,7 @@ final class BoardView extends View {
 
   @Override
   public boolean onTouchEvent(MotionEvent e) {
+    if (!isEnabled()) return false;
     geometry(getWidth(), getHeight());
     fingerX = e.getX();
     fingerY = e.getY();

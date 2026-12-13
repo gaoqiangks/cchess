@@ -35,7 +35,7 @@ public final class MainActivity extends Activity {
   BoardView board;
   BlindVoice voice;
   BlindScreen blindScreen;
-  boolean blindManual;
+  boolean blindManual, blindReveal;
   private LinearLayout root, body, boardArea, detail, header, editorArea;
   private FrameLayout panel;
   private TextView status, summary;
@@ -228,6 +228,12 @@ public final class MainActivity extends Activity {
     board.flipped =
         editing && imageViewFlipped != null ? imageViewFlipped : prefs.flag("flip", false);
     board.freePlacement = editing;
+    if (blind && !editing && !blindManual) {
+      // Voice mode can show a live board for reference, but never accept a stray tap or drag.
+      board.setEnabled(false);
+      board.setClickable(false);
+      return;
+    }
     board.setOnDragListener(
         (view, event) -> {
           switch (event.getAction()) {
@@ -596,7 +602,7 @@ public final class MainActivity extends Activity {
       pausePlay();
     }
     blind = !blind;
-    blindManual = false;
+    blindManual = blindReveal = false;
     selected = -1;
     makeLayout();
     refreshSearch();
@@ -606,6 +612,13 @@ public final class MainActivity extends Activity {
   void toggleBlindManual() {
     voice.pause();
     blindManual = !blindManual;
+    blindReveal = false;
+    selected = -1;
+    makeLayout();
+  }
+
+  void toggleBlindBoard() {
+    blindReveal = !blindReveal;
     selected = -1;
     makeLayout();
   }
@@ -648,7 +661,7 @@ public final class MainActivity extends Activity {
   }
 
   void drawBoard() {
-    board.blind = blind && !editing;
+    board.blind = blind && !editing && !blindReveal;
     if (hintControl != null) {
       hintControl.available(!board.blind);
       hintControl.mark(!board.blind && prefs.flag("hints", true));
@@ -659,7 +672,8 @@ public final class MainActivity extends Activity {
     boolean showMoves = !editing && !blind;
     board.targets =
         showMoves && selected >= 0 ? game.pos().targets(selected) : Collections.emptyList();
-    board.lastMove = showMoves && game.node().getMove() != null ? game.node().getMove() : "";
+    board.lastMove = !editing && !board.blind && game.node().getMove() != null
+        ? game.node().getMove() : "";
     List<MoveArrow> branches = new ArrayList<>();
     if (showMoves && prefs.flag("showBranches", true) && game.node().getList().size() > 1) {
       int index = 1;
@@ -1421,6 +1435,7 @@ public final class MainActivity extends Activity {
   private void replace(Game next, String name, String uri, Mode nextMode) {
     if (records.auto(session.id)) persist();
     if (blind) voice.pause();
+    blindReveal = false;
     pausePlay();
     parentGame = null;
     game = next;
@@ -1905,6 +1920,7 @@ public final class MainActivity extends Activity {
   @Override
   public void onBackPressed() {
     if (editing) cancelEditor();
+    else if (blind && blindReveal) toggleBlindBoard();
     else if (blind && blindManual) toggleBlindManual();
     else if (blind) toggleBlind();
     else if (expanded) showExtraTools(false);

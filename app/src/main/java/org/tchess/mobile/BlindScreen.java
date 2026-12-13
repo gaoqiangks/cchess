@@ -1,5 +1,7 @@
 package org.tchess.mobile;
 
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
@@ -17,8 +19,8 @@ final class BlindScreen {
   private final MainActivity a;
   private final Ui ui;
   private final BlindVoice voice;
-  private final boolean manual, small;
-  private TextView turn, round, caption, notation, previous, next, mode, action, hint;
+  private final boolean manual, small, withBoard;
+  private TextView turn, round, caption, notation, previous, next, mode, action, hint, speaker;
   private View stone;
   private Microphone mic;
   private Switch handsFree;
@@ -28,6 +30,7 @@ final class BlindScreen {
     ui = a.ui;
     voice = a.voice;
     manual = a.blindManual;
+    withBoard = manual || a.blindReveal;
     small = a.getResources().getConfiguration().screenHeightDp < 675;
     int pad = ui.d(small ? 12 : 18);
     LinearLayout header = ui.row();
@@ -47,39 +50,67 @@ final class BlindScreen {
     LinearLayout body = wide ? ui.row() : ui.col();
     body.setPadding(pad, 0, pad, pad);
     root.addView(body, new LayoutParams(-1, 0, 1));
-    LinearLayout card = card();
-    LinearLayout controls = ui.col();
+    LinearLayout left = wide ? ui.col() : body;
+    LinearLayout right = wide ? ui.col() : body;
     if (wide) {
-      body.addView(card, new LayoutParams(0, -1, 1));
+      body.addView(left, new LayoutParams(0, -1, 1));
       body.addView(new View(a), pad, -1);
-      body.addView(controls, new LayoutParams(0, -1, 1));
-    } else {
-      body.addView(card, new LayoutParams(-1, 0, manual ? .27f : .37f));
-      body.addView(controls, new LayoutParams(-1, 0, manual ? .73f : .63f));
+      body.addView(right, new LayoutParams(0, -1, 1));
+    }
+    // Keep the board as tall as possible in landscape. Controls sit beside it.
+    float cardShare = withBoard ? (small ? .30f : .25f) : .37f;
+    left.addView(card(), new LayoutParams(-1, 0, wide ? 1 : cardShare));
+    LinearLayout controls = wide ? (withBoard ? left : right) : ui.col();
+    if (!wide) body.addView(controls, new LayoutParams(-1, 0, 1 - cardShare));
+    if (withBoard) {
+      LayoutParams board = new LayoutParams(-1, 0, 1);
+      board.setMargins(0, wide ? 0 : ui.d(8), 0, wide ? 0 : ui.d(4));
+      (wide ? right : controls).addView(a.board, board);
     }
     if (manual) {
-      LayoutParams board = new LayoutParams(-1, 0, 1);
-      board.setMargins(0, wide ? 0 : ui.d(8), 0, ui.d(4));
-      controls.addView(a.board, board);
       hint = label("", 13, Ui.MUTED, false);
       controls.addView(hint, -1, ui.d(24));
     } else {
       mic = new Microphone();
       mic.setOnClickListener(v -> voice.microphone());
       mic.setFocusable(true);
-      controls.addView(mic, new LayoutParams(-1, 0, 1));
-      action = label("", small ? 18 : 21, Ui.INK, true);
+      action = label("", withBoard ? 16 : small ? 18 : 21, Ui.INK, true);
       action.setOnClickListener(v -> voice.microphone());
       action.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-      controls.addView(action, -1, ui.d(small ? 28 : 36));
-      hint = label("", small ? 13 : 14, Ui.MUTED, false);
+      hint = label("", withBoard ? 12 : small ? 13 : 14, Ui.MUTED, false);
       hint.setMaxLines(2);
       hint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-      LayoutParams info = new LayoutParams(-1, ui.d(small ? 34 : 44));
-      info.bottomMargin = ui.d(small ? 4 : 20);
-      controls.addView(hint, info);
+      if (withBoard) {
+        LinearLayout bar = ui.row();
+        bar.addView(mic, ui.d(56), -1);
+        LinearLayout labels = ui.col();
+        labels.setGravity(Gravity.CENTER_VERTICAL);
+        labels.addView(action, -1, -2);
+        labels.addView(hint, -1, -2);
+        bar.addView(labels, new LayoutParams(0, -1, 1));
+        LinearLayout toggle = ui.col();
+        toggle.setGravity(Gravity.CENTER);
+        toggle.addView(label("连续听招", 12, Ui.MUTED, false));
+        addSwitch(toggle);
+        bar.addView(toggle, ui.d(74), -1);
+        controls.addView(bar, -1, ui.d(54));
+      } else {
+        controls.addView(mic, new LayoutParams(-1, 0, 1));
+        controls.addView(action, -1, ui.d(small ? 28 : 36));
+        LayoutParams info = new LayoutParams(-1, ui.d(small ? 34 : 44));
+        info.bottomMargin = ui.d(small ? 4 : 20);
+        controls.addView(hint, info);
+      }
     }
-    options(controls);
+    options(wide ? left : controls);
+    TextView reveal = ui.button(a.blindReveal ? "隐藏棋盘" : "显示棋盘", true, a::toggleBlindBoard);
+    reveal.setTextSize(19);
+    reveal.setLetterSpacing(.08f);
+    reveal.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),
+        ui.shape(Ui.panelAccent(), 16), null));
+    LayoutParams toggle = new LayoutParams(-1, ui.d(small ? 50 : 56));
+    toggle.topMargin = ui.d(small ? 8 : 12);
+    right.addView(reveal, toggle);
   }
 
   private TextView label(String text, int size, int color, boolean bold) {
@@ -114,8 +145,9 @@ final class BlindScreen {
     turn.setPadding(ui.d(8), 0, 0, 0);
     top.addView(turn, new LayoutParams(0, -1, 1));
     round = label("", 14, FAINT, false);
+    round.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
     top.addView(round);
-    card.addView(top, -1, ui.d(small || manual ? 38 : 52));
+    card.addView(top, -1, ui.d(small || withBoard ? 38 : 52));
 
     LinearLayout center = new LinearLayout(a) {
       private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -147,14 +179,14 @@ final class BlindScreen {
     notation = label("", 40, IVORY, true);
     notation.setLetterSpacing(.1f);
     notation.setMaxLines(1);
-    notation.setAutoSizeTextTypeUniformWithConfiguration(16, manual ? 32 : 44, 1,
+    notation.setAutoSizeTextTypeUniformWithConfiguration(16, withBoard ? 32 : 44, 1,
         android.util.TypedValue.COMPLEX_UNIT_SP);
-    center.addView(notation, -1, ui.d(manual || small ? 46 : 72));
+    center.addView(notation, -1, ui.d(withBoard || small ? 46 : 72));
     center.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
       int height = b - t;
       boolean show = height >= ui.d(72);
       caption.setVisibility(show ? View.VISIBLE : View.GONE);
-      int size = Math.min(ui.d(manual || small ? 46 : 72), height - (show ? caption.getHeight() : 0));
+      int size = Math.min(ui.d(withBoard || small ? 46 : 72), height - (show ? caption.getHeight() : 0));
       if (size > 0 && notation.getLayoutParams().height != size) {
         LayoutParams p = (LayoutParams) notation.getLayoutParams();
         p.height = size;
@@ -175,8 +207,19 @@ final class BlindScreen {
     replay.setTextSize(17);
     ui.cell(nav, replay);
     ui.cell(nav, next);
-    card.addView(nav, -1, ui.d(small || manual ? 44 : 56));
+    card.addView(nav, -1, ui.d(small || withBoard ? 44 : 56));
     return card;
+  }
+
+  private void addSwitch(LinearLayout parent) {
+    parent.setContentDescription("连续听招");
+    parent.setOnClickListener(v -> voice.toggleContinuous());
+    parent.setFocusable(true);
+    handsFree = new Switch(a);
+    handsFree.setFocusable(false);
+    handsFree.setClickable(false);
+    handsFree.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    parent.addView(handsFree);
   }
 
   private void options(LinearLayout parent) {
@@ -186,34 +229,51 @@ final class BlindScreen {
     box.setBackground(bg);
     box.setPadding(ui.d(12), 0, ui.d(12), 0);
     parent.addView(box, -1, -2);
-    if (!manual) {
+    if (!withBoard) {
       LinearLayout row = ui.row();
       row.setPadding(ui.d(6), 0, ui.d(4), 0);
-      row.setContentDescription("连续听招");
-      row.setOnClickListener(v -> voice.toggleContinuous());
-      row.setFocusable(true);
       LinearLayout description = ui.col();
       description.addView(ui.title("连续听招", 16));
       if (!small) description.addView(ui.label("轮到你时，播报完自动听招", 13, Ui.MUTED));
       row.addView(description, new LayoutParams(0, -2, 1));
-      handsFree = new Switch(a);
-      handsFree.setFocusable(false);
-      handsFree.setClickable(false);
-      handsFree.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-      row.addView(handsFree);
+      addSwitch(row);
       box.addView(row, -1, ui.d(small ? 46 : 72));
       ui.line(box);
     }
     LinearLayout row = ui.row();
     mode = button("", Ui.panelAccent(), this::chooseMode);
     mode.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+    mode.setMaxLines(1);
+    mode.setAutoSizeTextTypeUniformWithConfiguration(11, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
     mode.setPadding(ui.d(6), 0, 0, 0);
     row.addView(mode, new LayoutParams(0, -1, 1));
     if (manual) row.addView(button("翻转", Ui.panelAccent(), a::flip), ui.d(70), -1);
+    else {
+      speaker = button("", Ui.panelAccent(), this::chooseSpeaker);
+      speaker.setContentDescription("播报声音");
+      row.addView(speaker, ui.d(88), -1);
+    }
     row.addView(button("新局", Ui.panelAccent(), () ->
         ui.confirm("开始新局", "结束当前对局，按原对弈方式重新开始？", () -> a.newGame(a.mode))),
         ui.d(60), -1);
-    box.addView(row, -1, ui.d(small || manual ? 44 : 56));
+    box.addView(row, -1, ui.d(small || withBoard ? 44 : 56));
+  }
+
+  private void chooseSpeaker() {
+    voice.pause();
+    String title = voice.usingBackup ? "系统中文语音不可用，已改用内置录音" : "播报声音";
+    ui.choose(title, new String[] {"系统中文语音（默认）", "内置录音", "打开系统语音设置"},
+        i -> {
+          if (i < 2) {
+            voice.selectSpeaker(i == 0);
+            return;
+          }
+          try {
+            a.startActivity(new Intent("com.android.settings.TTS_SETTINGS"));
+          } catch (ActivityNotFoundException | SecurityException e) {
+            a.notice("请在手机设置中搜索“文字转语音”，选择中文语音包");
+          }
+        });
   }
 
   private void chooseMode() {
@@ -241,12 +301,15 @@ final class BlindScreen {
         : a.game.node().getCnMove());
     available(previous, !start);
     available(next, !a.game.node().getList().isEmpty());
-    mode.setText(a.modeText() + (a.paused && a.mode != MainActivity.Mode.BOTH_HUMAN ? " · 已暂停" : "") + "  ﹀");
+    boolean paused = a.paused && a.mode != MainActivity.Mode.BOTH_HUMAN;
+    String pauseLabel = small ? "·暂停" : " · 已暂停";
+    mode.setText(a.modeText() + (paused ? pauseLabel : "") + " ﹀");
     String result = ended ? (p.red ? "黑方胜" : "红方胜") : "";
     if (manual) {
       hint.setText(ended ? result : a.board.selected < 0 ? "点起点和落点，或直接拖动走棋" : "请选择落点");
       return;
     }
+    speaker.setText(voice.preferSystem() && !voice.usingBackup ? "系统语音" : "内置录音");
     mic.setKeepScreenOn(voice.continuous || voice.listening || voice.preparing);
     mic.setContentDescription(voice.listening || voice.preparing ? "取消听招" : "语音走棋");
     handsFree.setChecked(voice.continuous);
@@ -261,11 +324,12 @@ final class BlindScreen {
     action.setText(state);
     action.setTextColor(voice.listening ? Ui.scoreColor(true) : Ui.INK);
     String help = ended ? "可重播最后一着，或开始新局"
-        : voice.listening ? "请说一招，点按麦克风可取消"
+        : voice.listening ? (withBoard ? "点麦克风取消" : "请说一招，点按麦克风可取消")
         : voice.preparing ? "正在加载离线语音，请稍候"
         : !a.message.isEmpty() && !"开局库".equals(a.message) ? a.message
         : !mine ? "对方走棋后将自动播报"
         : voice.continuous ? "播报结束后自动听招"
+        : withBoard ? "棋盘仅供查看"
         : start && Position.START.equals(p.fen()) ? "点按麦克风，说出“炮二平五”等招法"
         : "点按麦克风，用普通话说一招";
     hint.setText(voice.feedback.isEmpty() ? help : voice.feedback);

@@ -23,6 +23,8 @@ final class BlindVoice {
   private final Handler main = new Handler(Looper.getMainLooper());
   private final ExecutorService audio = Executors.newSingleThreadExecutor();
   private final OfflineMoveRecognizer recognizer;
+  private final SystemMoveSpeaker systemSpeaker;
+  boolean usingBackup;
   private volatile int inputTicket, speechTicket;
   private int pending, misses;
   private long quietUntil;
@@ -33,6 +35,7 @@ final class BlindVoice {
   BlindVoice(MainActivity activity) {
     a = activity;
     recognizer = new OfflineMoveRecognizer(a.getApplicationContext());
+    systemSpeaker = new SystemMoveSpeaker(a);
   }
 
   private boolean active() {
@@ -122,7 +125,23 @@ final class BlindVoice {
 
   void leave() {
     pause();
-    audio.execute(recognizer::close);
+    usingBackup = false;
+    audio.execute(() -> {
+      systemSpeaker.close();
+      recognizer.close();
+    });
+  }
+
+  boolean preferSystem() {
+    return a.prefs.flag("blindSystemSpeech", true);
+  }
+
+  void selectSpeaker(boolean system) {
+    pause();
+    a.prefs.set("blindSystemSpeech", system);
+    usingBackup = false;
+    audio.execute(systemSpeaker::close);
+    announce(true);
   }
 
   void close() {
@@ -150,6 +169,7 @@ final class BlindVoice {
     cancelInput();
     if (replace) interruptSpeech();
     final int session = speechTicket;
+    final boolean system = preferSystem();
     pending++;
     update();
     audio.execute(() -> {
@@ -157,9 +177,12 @@ final class BlindVoice {
       // Separate back-to-back moves, including an immediate engine or book reply.
       long gap = quietUntil - SystemClock.elapsedRealtime();
       if (gap > 0) SystemClock.sleep(gap);
+      if (session != speechTicket) return;
+      boolean synthesized = system && systemSpeaker.play(phrase, () -> session != speechTicket);
       boolean ok = true;
       try {
-        MoveSpeaker.play(a.getApplicationContext(), phrase, () -> session != speechTicket);
+        if (!synthesized)
+          MoveSpeaker.play(a.getApplicationContext(), phrase, () -> session != speechTicket);
       } catch (IOException | RuntimeException ex) {
         ok = false;
       }
@@ -168,6 +191,7 @@ final class BlindVoice {
       main.post(() -> {
         if (session != speechTicket || !active()) return;
         pending--;
+        usingBackup = system && !synthesized;
         if (!played) feedback = "播报失败，请检查音频输出";
         if (pending == 0 && continuous && a.voiceTurn()) listen();
         update();

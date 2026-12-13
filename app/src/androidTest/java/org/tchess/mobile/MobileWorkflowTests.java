@@ -447,6 +447,64 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     getInstrumentation().waitForIdleSync();
   }
 
+  public void testBlindBoardRevealAndHide() throws Exception {
+    openBlindGame();
+    ui(() -> {
+      View root = a.getWindow().getDecorView();
+      View reveal = text(root, "显示棋盘");
+      assertNotNull(reveal);
+      assertTrue(reveal.getHeight() >= a.ui.d(48));
+      if (root.getHeight() > root.getWidth()) {
+        int[] at = new int[2];
+        reveal.getLocationOnScreen(at);
+        assertTrue(at[1] > root.getHeight() * .75);
+        assertTrue(reveal.getWidth() > root.getWidth() * .8);
+      }
+      assertNotNull(text(root, "播报声音"));
+      return null;
+    });
+    click("显示棋盘");
+    waitFor(() -> a.board.isShown() && !a.board.blind && a.board.getWidth() > 0);
+    getInstrumentation().waitForIdleSync();
+    assertBoardImage(false);
+    tapSquare(7, 7);
+    tapSquare(4, 7);
+    dragSquare(3, 9, 4, 8);
+    assertEquals("语音页棋盘只供查看", 0, (int) ui(() -> a.game.ply()));
+    submitSpeech("仕六进五");
+    assertBlindHistory("d0e1");
+    assertEquals("d0e1", ui(() -> a.board.lastMove));
+    assertTrue(ui(() -> a.board.hints.isEmpty() && a.board.branches.isEmpty()));
+    assertBoardImage(false);
+    click("隐藏棋盘");
+    assertNull(ui(() -> find(a.getWindow().getDecorView(), v -> v instanceof BoardView)));
+    assertBlindHistory("d0e1");
+
+    click("手动走棋");
+    waitFor(() -> a.board.isShown() && a.board.blind);
+    assertBoardImage(true);
+    click("显示棋盘");
+    waitFor(() -> a.board.isShown() && !a.board.blind && a.board.getWidth() > 0);
+    getInstrumentation().waitForIdleSync();
+    assertBoardImage(false);
+    tapSquare(7, 2);
+    tapSquare(4, 2);
+    assertBlindHistory("d0e1 h7e7");
+    assertEquals("h7e7", ui(() -> a.board.lastMove));
+    assertBoardImage(false);
+    click("隐藏棋盘");
+    assertTrue(ui(() -> a.board.isShown()));
+    assertBoardImage(true);
+    click("显示棋盘");
+    assertBoardImage(false);
+    click("语音模式");
+    assertNull(ui(() -> find(a.getWindow().getDecorView(), v -> v instanceof BoardView)));
+    assertBlindHistory("d0e1 h7e7");
+    click("退出盲棋");
+    waitFor(() -> !a.blind && a.board.isShown());
+    assertBoardImage(false);
+  }
+
   public void testBlindSpeechAcceptsOnlyUniqueLegalMovesAndNavigatesHistory() throws Exception {
     openBlindGame();
     submitSpeech("黑方马二进三");
