@@ -269,7 +269,7 @@ final class BlindScreen {
   private static String speakerName(Speaker sound) {
     switch (sound) {
       case SYSTEM: return "系统语音";
-      case WHOLE_MOVE: return "整招语音";
+      case WHOLE_MOVE: return "app内置语音";
       default: return "简单合成语音";
     }
   }

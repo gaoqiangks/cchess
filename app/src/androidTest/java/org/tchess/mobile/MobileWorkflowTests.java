@@ -532,12 +532,12 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
       settings.getBoundsInScreen(right);
       assertTrue("设置应位于系统声音的右侧", left.right <= right.left
           && left.top < right.bottom && left.bottom > right.top);
-      assertTrue(dialogText("整招语音").isChecked());
+      assertTrue(dialogText("app内置语音").isChecked());
       assertTrue(dialogText("简单合成语音").performAction(AccessibilityNodeInfo.ACTION_CLICK));
       waitFor(() -> a.hasWindowFocus() && a.voice.preferredSpeaker() == BlindVoice.Speaker.RECORDING);
       click("播报声音");
       assertTrue(dialogText("简单合成语音").isChecked());
-      assertTrue(dialogText("整招语音").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      assertTrue(dialogText("app内置语音").performAction(AccessibilityNodeInfo.ACTION_CLICK));
       waitFor(() -> a.hasWindowFocus() && a.voice.preferredSpeaker() == BlindVoice.Speaker.WHOLE_MOVE
           && !a.voice.speaking());
       assertEquals(BlindVoice.Speaker.WHOLE_MOVE, ui(() -> a.voice.activeSpeaker()));
