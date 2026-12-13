@@ -36,6 +36,7 @@ public final class MainActivity extends Activity {
   BlindVoice voice;
   BlindScreen blindScreen;
   boolean blindManual, blindReveal;
+  private boolean blindFlipped;
   private LinearLayout root, body, boardArea, detail, header, editorArea;
   private FrameLayout panel;
   private TextView status, summary;
@@ -139,6 +140,7 @@ public final class MainActivity extends Activity {
     menus = new Menus(this);
     files.restore(state);
     mode = Mode.values()[Math.min(3, Math.max(0, prefs.number("modePlay", 1)))];
+    if (blind) blindFlipped = state.getBoolean("blindFlipped", playerPerspective(prefs.flag("flip", false)));
     if (state != null && state.containsKey("draft")) {
       Position p = Position.parse(state.getString("draft"));
       draft = p.cells;
@@ -594,6 +596,13 @@ public final class MainActivity extends Activity {
     }
   }
 
+  // Both blindfold views share one perspective. With no assigned side, keep the current view.
+  private boolean playerPerspective(boolean current) {
+    if (mode == Mode.HUMAN_BLACK) return true;
+    if (mode == Mode.HUMAN_RED) return false;
+    return current;
+  }
+
   void toggleBlind() {
     if (blind) voice.leave();
     else if (analysis || playing || scoring || once || mode == Mode.BOTH_ENGINE) {
@@ -603,6 +612,7 @@ public final class MainActivity extends Activity {
     }
     blind = !blind;
     blindManual = blindReveal = false;
+    if (blind) blindFlipped = playerPerspective(board.flipped);
     selected = -1;
     makeLayout();
     refreshSearch();
@@ -661,6 +671,7 @@ public final class MainActivity extends Activity {
   }
 
   void drawBoard() {
+    if (blind && !editing) board.flipped = blindFlipped;
     board.blind = blind && !editing && !blindReveal;
     if (hintControl != null) {
       hintControl.available(!board.blind);
@@ -1017,12 +1028,20 @@ public final class MainActivity extends Activity {
     if (blind) voice.announce(true);
   }
 
+  private void setMode(Mode m) {
+    mode = m;
+    prefs.set("modePlay", m.ordinal());
+    if (blind) {
+      blindFlipped = playerPerspective(blindFlipped);
+      selected = -1;
+    }
+  }
+
   void pickMode(Mode m) {
     if (blind) voice.pause();
     if (m != Mode.BOTH_HUMAN && !requireEngine()) return;
     pausePlay();
-    mode = m;
-    prefs.set("modePlay", m.ordinal());
+    setMode(m);
     paused = false;
     refreshSearch();
   }
@@ -1441,10 +1460,7 @@ public final class MainActivity extends Activity {
     game = next;
     session.reset(name, uri);
     session.id = records.bind(uri.isEmpty() ? null : Uri.parse(uri), session.id);
-    if (nextMode != null) {
-      mode = nextMode;
-      prefs.set("modePlay", mode.ordinal());
-    }
+    if (nextMode != null) setMode(nextMode);
     selected = -1;
     excluded.clear();
     editing = false;
@@ -1751,6 +1767,13 @@ public final class MainActivity extends Activity {
   }
 
   void flip() {
+    if (blind && !editing) {
+      blindFlipped = !blindFlipped;
+      selected = -1;
+      drawBoard();
+      updateStatus();
+      return;
+    }
     if (editing) resetEditGesture();
     board.flipped = !board.flipped;
     if (editing && imageViewFlipped != null) imageViewFlipped = board.flipped;
@@ -1905,6 +1928,7 @@ public final class MainActivity extends Activity {
     files.state(b);
     b.putBoolean("blind", blind);
     b.putBoolean("blindManual", blindManual);
+    b.putBoolean("blindFlipped", blindFlipped);
     if (editing) {
       b.putString("draft", new Position(draft, draftRed).fen());
       if (imageViewFlipped != null) b.putBoolean("imageViewFlipped", imageViewFlipped);

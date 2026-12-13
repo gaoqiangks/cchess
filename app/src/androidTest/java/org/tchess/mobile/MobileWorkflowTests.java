@@ -505,6 +505,82 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     assertBoardImage(false);
   }
 
+  public void testBlindBlackAtBottomOnRevealAndManualInput() throws Exception {
+    openBlindGame();
+    submitSpeech("炮二平五");
+    click("显示棋盘");
+    waitFor(() -> a.board.isShown() && !a.board.blind);
+    assertFalse(ui(() -> a.board.flipped));
+    click("双方手动 ﹀");
+    assertTrue(dialogText("我执黑，电脑执红").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    waitFor(() -> a.hasWindowFocus() && a.mode == MainActivity.Mode.HUMAN_BLACK);
+    assertTrue("已展开的语音棋盘应立即转为黑方在下", ui(() -> a.board.flipped));
+    assertBoardImage(false);
+    click("隐藏棋盘");
+    click("显示棋盘");
+    assertTrue(ui(() -> a.board.flipped));
+    click("手动走棋");
+    waitFor(() -> a.board.isShown() && a.board.blind && a.board.getWidth() > 0);
+    assertTrue(ui(() -> a.board.flipped));
+    assertBoardImage(true);
+    tapSquare(1, 7);
+    assertEquals(Position.square("h7e7", 0), (int) ui(() -> a.board.selected));
+    click("显示棋盘");
+    waitFor(() -> a.board.isShown() && !a.board.blind && a.board.getWidth() > 0);
+    assertTrue(ui(() -> a.board.flipped && a.board.selected < 0));
+    assertBoardImage(false);
+    tapSquare(1, 7);
+    tapSquare(4, 7);
+    assertTrue(ui(() -> a.game.history().startsWith("h2e2 h7e7")));
+    click("人执黑 ﹀");
+    assertTrue(dialogText("我执红，电脑执黑").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    waitFor(() -> a.hasWindowFocus() && a.mode == MainActivity.Mode.HUMAN_RED);
+    assertFalse("切换为执红应立即恢复红方在下", ui(() -> a.board.flipped));
+  }
+
+  public void testBlindPerspectiveIsIndependentOfRegularBoard() throws Exception {
+    initial();
+    ui(() -> {
+      a.game.play("h2e2");
+      a.pickMode(MainActivity.Mode.HUMAN_BLACK);
+      assertFalse(a.board.flipped);
+      a.toggleBlind();
+      return null;
+    });
+    click("手动走棋");
+    assertTrue(ui(() -> a.board.flipped));
+    click("翻转");
+    assertFalse(ui(() -> a.board.flipped));
+    recreateActivity();
+    waitFor(() -> a.hasWindowFocus() && a.blindManual && a.board.isShown());
+    assertFalse("重建界面后应保留手动翻转", ui(() -> a.board.flipped));
+    click("语音模式");
+    click("显示棋盘");
+    assertFalse(ui(() -> a.board.flipped));
+    ui(() -> {
+      a.newGame(MainActivity.Mode.HUMAN_BLACK);
+      assertTrue(a.board.flipped);
+      a.stopEngineAndPlayback();
+      return null;
+    });
+    click("退出盲棋");
+    assertFalse(ui(() -> a.board.flipped));
+    click("翻转");
+    ui(() -> {
+      a.pickMode(MainActivity.Mode.HUMAN_RED);
+      a.toggleBlind();
+      return null;
+    });
+    click("手动走棋");
+    assertFalse(ui(() -> a.board.flipped));
+    click("翻转");
+    assertTrue(ui(() -> a.board.flipped));
+    click("翻转");
+    assertFalse(ui(() -> a.board.flipped));
+    click("退出盲棋");
+    assertTrue(ui(() -> a.board.flipped && a.prefs.flag("flip", false)));
+  }
+
   public void testBlindSpeechAcceptsOnlyUniqueLegalMovesAndNavigatesHistory() throws Exception {
     openBlindGame();
     submitSpeech("黑方马二进三");
