@@ -67,6 +67,8 @@ Linux 或 macOS 可使用 `./gradlew`。调试包在 `app/build/outputs/apk/debu
 
 构建调试包或发布包前，运行一次 `python tools/install_voice_model.py` 获取 Vosk 中文识别模型。已有文件时可传入 `--from-file Vosk压缩包路径`。脚本与 Gradle 均校验 SHA-256。首次使用语音输入时，模型会解压到应用私有目录，需约 65 MiB 可用空间。「app内置语音」随源码提供，常规构建无需下载语音合成模型。可用 [generate_calls.py](tools/voice/generate_calls.py) 导出报招清单，用 [render_calls.py](tools/voice/render_calls.py) 在电脑上重新生成音频。
 
+个人构建可用 `gradle -PpersonalVoiceAssets=/绝对路径/语音目录 :app:assembleRelease` 替换「app内置语音」。请在仓库外准备该目录，仅放入与默认录音同名的 929 个 `voice/moves/*.ogg` 文件（24 kHz、单声道、Ogg Vorbis）和来源说明 `licenses/RecordedMoves-NOTICE.txt`。其中 `将军.ogg` 是独立的将军提示，不影响棋子“将”的报招。仅在指定参数的发布构建中使用该目录，缺少文件时构建会失败。公开分发前请核实录音的使用授权。
+
 构建发布包前，另需运行实拍识别模型安装脚本。脚本从固定的上游版本下载 RakuXQ 实拍补识别所需的两份 ONNX 权重，并核对 SHA-256。发布构建会再次核对两份权重并把它们打包进 APK。已下载的权重也可以通过 `--from-dir` 指定目录导入。装好后可直接离线识图。
 
 | 路径 | 内容 |
@@ -138,7 +140,7 @@ adb shell am instrument -w -e class org.tchess.mobile.VoiceAudioTests,org.tchess
 
 ## 来源与许可
 
-- 盲棋用 Vosk Android 0.3.75 和小型中文模型 0.22 离线识别走法。「app内置语音」由 Kokoro v1.1 中文模型预先合成，APK 仅包含合成好的录音。另支持系统文字转语音和基于 cedict-tts 的 CC0 普通话录音片段。[app内置语音来源](app/src/main/assets/licenses/RecordedMoves-NOTICE.txt) · [识别模型和依赖许可](app/src/main/assets/licenses/VoiceRecognition-NOTICE.txt) · [简单合成语音来源](app/src/main/assets/licenses/MoveSpeaker-NOTICE.txt)
+- 盲棋用 Vosk Android 0.3.75 和小型中文模型 0.22 离线识别走法。默认构建中的「app内置语音」由 Kokoro v1.1 中文模型预先合成，APK 仅包含合成好的录音。另支持系统文字转语音和基于 cedict-tts 的 CC0 普通话录音片段。[app内置语音来源](app/src/main/assets/licenses/RecordedMoves-NOTICE.txt) · [识别模型和依赖许可](app/src/main/assets/licenses/VoiceRecognition-NOTICE.txt) · [简单合成语音来源](app/src/main/assets/licenses/MoveSpeaker-NOTICE.txt)
 
 - 实拍补识别移植自 RakuXQ 的本地 ONNX 流程。APK 内两份预训练模型由 Chinese Chess Recognition 发布，固定版本上游标注为 MIT。[RakuXQ 源码](https://github.com/rakulgt/rakuxq/tree/33d7117db1db9d66506cc500f0c0a1a713908198) · [代码许可](app/src/main/assets/licenses/RakuXQ-MIT.txt) · [模型来源与许可](app/src/main/assets/licenses/RakuXQ-Models-NOTICE.txt) · [模型校验值](tools/rakuxq_photo_models.json)
 
