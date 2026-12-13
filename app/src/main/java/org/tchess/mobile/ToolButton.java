@@ -56,7 +56,7 @@ final class ToolButton extends TextView {
   private final float density;
   private final String description;
   private boolean active, marked;
-  private boolean headerStyle, tabStyle, moveStyle;
+  private boolean headerStyle, tabStyle;
   private int selectedFill;
 
   ToolButton(Context context, Icon icon, String label, String description, Runnable action) {
@@ -105,14 +105,6 @@ final class ToolButton extends TextView {
             new int[] {pressInk, Color.WHITE, Ui.INK}));
     setTextSize(11);
     setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-  }
-
-  void styleMove() {
-    moveStyle = true;
-    setTextSize(11);
-    setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-    setTextColor(new ColorStateList(
-        new int[][] {SELECTED_STATE_SET, EMPTY_STATE_SET}, new int[] {Ui.GREEN, Ui.MUTED}));
   }
 
   void styleTab(Ui ui) {
@@ -199,7 +191,7 @@ final class ToolButton extends TextView {
           c.save();
           c.translate(b.left, b.top);
           c.scale(b.width() / 24f, b.height() / 24f);
-          pen.setColor(moveStyle && icon != Icon.EYE ? Ui.panelAccent() : getCurrentTextColor());
+          pen.setColor(getCurrentTextColor());
           pen.setStrokeWidth(1.85f);
           pen.setStrokeCap(Paint.Cap.ROUND);
           pen.setStrokeJoin(Paint.Join.ROUND);
@@ -281,13 +273,6 @@ final class ToolButton extends TextView {
         line(c, 14, 7, 19, 7, 19, 12);
         break;
       case FLIP:
-        if (moveStyle) {
-          line(c, 5, 8, 8, 4, 11, 8);
-          line(c, 8, 5, 8, 17);
-          line(c, 13, 16, 16, 20, 19, 16);
-          line(c, 16, 19, 16, 7);
-          break;
-        }
         c.drawArc(3, 4, 21, 20, 202, 122, false, pen);
         c.drawArc(3, 4, 21, 20, 22, 122, false, pen);
         line(c, 20, 3, 20, 8, 15, 8);

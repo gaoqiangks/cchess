@@ -302,7 +302,7 @@ public final class MainActivity extends Activity {
       body.addOnLayoutChangeListener(
           (v, l, t, r, b, ol, ot, or, ob) -> {
             if (isInPictureInPictureMode()) return;
-            int reserve = ui.d(editing ? 193 : expanded ? 304 : 228);
+            int reserve = ui.d(editing ? 193 : 175);
             int height =
                 Math.max(
                     ui.d(105), Math.min(Math.round((r - l) * 10.26f / 9.10f), b - t - reserve));
@@ -318,7 +318,7 @@ public final class MainActivity extends Activity {
       drawBoard();
       return;
     }
-    buildMoveBar();
+    buildBalance();
     LinearLayout split = ui.row();
     detail.addView(split, new LinearLayout.LayoutParams(-1, 0, 1));
     panelTabs = ui.col();
@@ -352,53 +352,29 @@ public final class MainActivity extends Activity {
     summary.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
     panel = new FrameLayout(this);
     right.addView(panel, new LinearLayout.LayoutParams(-1, 0, 1));
+    buildBottomTools();
     drawBoard();
     updateStatus();
     drawPanel();
   }
 
-  private void buildMoveBar() {
-    LinearLayout moves = ui.bar(detail, 51);
-    ui.tool(moves, FIRST, "开局", "跳到开始局面", () -> browse(0));
-    previousControl =
-        ui.tool(moves, PREV, "上一步", "上一着，长按悔棋", () -> browse(Math.max(0, game.ply() - 1)));
-    previousControl.setOnLongClickListener(
-        v -> {
-          undoMove();
-          return true;
-        });
-    nextControl = ui.tool(moves, NEXT, "下一步", "下一着，长按选择变招", () -> browse(game.ply() + 1));
-    nextControl.setOnLongClickListener(
-        v -> {
-          menus.branches();
-          return true;
-        });
-    ui.tool(moves, LAST, "末局", "跳到线路末着", () -> browse(Integer.MAX_VALUE));
-    ui.tool(moves, FLIP, "翻转", "翻转棋盘视角", this::flip);
+  private void buildBottomTools() {
+    ui.line(root);
+    extraTools = landscape ? ui.row() : ui.col();
+    root.addView(extraTools, -1, -2);
+    LinearLayout settings = ui.bar(extraTools, 46);
+    LinearLayout actions = ui.bar(extraTools, 48);
+    if (landscape) {
+      settings.setLayoutParams(new LinearLayout.LayoutParams(0, ui.d(46), 3));
+      actions.setLayoutParams(new LinearLayout.LayoutParams(0, ui.d(48), 7));
+    }
     hintControl =
         ui.tool(
-            moves, EYE, "指示线", "显示或隐藏棋步提示箭头",
+            settings, EYE, "指示线", "显示或隐藏棋步提示箭头",
             () -> {
               prefs.set("hints", !prefs.flag("hints", true));
               drawBoard();
             });
-    expandControl =
-        ui.tool(moves, MORE, "更多", "展开或收起棋谱工具", () -> showExtraTools(!expanded));
-    for (int i = 0; i < moves.getChildCount(); i++)
-      ((ToolButton) moves.getChildAt(i)).styleMove();
-
-    extraTools = ui.col();
-    detail.addView(extraTools, -1, -2);
-    LinearLayout actions = ui.bar(extraTools, 47);
-    ui.tool(actions, EDIT, "摆子", "编辑棋盘局面", this::editCurrentPosition);
-    ui.tool(actions, SAVE, "存谱", "保存当前棋谱", () -> files.save(false));
-    ui.tool(actions, TURN, "换先", "交换当前局面行棋方", this::changeTurn);
-    playControl = ui.tool(actions, PLAY, "播放", "播放或暂停当前线路", this::playback);
-    ui.tool(actions, OPEN, "打开", "打开棋谱文件", () -> files.pick(DocumentActions.OPEN));
-    ui.tool(actions, UNDO, "悔棋", "悔回自己的上一手", this::undoMove);
-    LinearLayout settings = ui.bar(extraTools, 38);
-    ui.rowButton(settings, "导入 FEN", false, menus::inputFen);
-    ui.rowButton(settings, "复制 FEN", false, () -> copyText("FEN", game.pos().fen()));
     LinearLayout modes = ui.row();
     modes.setPadding(ui.d(2), ui.d(2), ui.d(2), ui.d(2));
     modes.setBackground(ui.shape(Ui.BUTTON, 16));
@@ -417,8 +393,40 @@ public final class MainActivity extends Activity {
               });
       modes.addView(choice, new LinearLayout.LayoutParams(0, -1, 1));
     }
-    showExtraTools(expanded);
+    ui.tool(actions, FIRST, "首局", "跳到开始局面", () -> browse(0));
+    playControl = ui.tool(actions, PLAY, "播放", "播放或暂停当前线路", this::playback);
+    ui.tool(actions, LAST, "末局", "跳到线路末着", () -> browse(Integer.MAX_VALUE));
+    ui.tool(actions, FEN, "导入FEN", "输入或粘贴局面 FEN", menus::inputFen);
+    ui.tool(actions, COPY, "复制FEN", "复制当前局面 FEN", () -> copyText("FEN", game.pos().fen()));
+    ui.tool(actions, OPEN, "打开", "打开棋谱文件", () -> files.pick(DocumentActions.OPEN));
+    ui.tool(actions, UNDO, "悔棋", "悔回自己的上一手", this::undoMove);
 
+    LinearLayout bottomTools = ui.bar(root, 53);
+    expandControl =
+        ui.tool(bottomTools, MORE, "更多", "展开或收起棋谱工具", () -> showExtraTools(!expanded));
+    showExtraTools(expanded);
+    previousControl =
+        ui.tool(bottomTools, PREV, "上一步", "上一着，长按悔棋", () -> browse(Math.max(0, game.ply() - 1)));
+    previousControl.setOnLongClickListener(
+        v -> {
+          undoMove();
+          return true;
+        });
+    nextControl = ui.tool(bottomTools, NEXT, "下一步", "下一着，长按选择变招", () -> browse(game.ply() + 1));
+    nextControl.setOnLongClickListener(
+        v -> {
+          menus.branches();
+          return true;
+        });
+    ui.tool(bottomTools, EDIT, "摆子", "编辑棋盘局面", this::editCurrentPosition);
+    ui.tool(bottomTools, SAVE, "存谱", "保存当前棋谱", () -> files.save(false));
+    ui.tool(bottomTools, TURN, "换先", "交换当前局面行棋方", this::changeTurn);
+    // Consume a hold so lifting the finger does not open the photo picker.
+    ui.tool(bottomTools, PHOTO, "识图", "从系统相册选择棋盘图片", () -> files.pick(DocumentActions.IMAGE))
+        .setOnLongClickListener(v -> true);
+  }
+
+  private void buildBalance() {
     FrameLayout balance = new FrameLayout(this);
     balance.setBackgroundColor(0xff36393c);
     redBalance = new View(this);
@@ -433,7 +441,6 @@ public final class MainActivity extends Activity {
     extraTools.setVisibility(show ? View.VISIBLE : View.GONE);
     expandControl.setText(show ? "收起" : "更多");
     expandControl.mark(show);
-    if (!landscape) body.requestLayout();
   }
 
   private void undoMove() {
@@ -470,9 +477,7 @@ public final class MainActivity extends Activity {
         });
     analysisControl = addHeaderButton(ANALYSE, "分析", "开始或停止持续分析", this::toggleAnalysis);
     addHeaderButton(ALTERNATIVE, "换招", "换一招", this::alternative);
-    // Consume a hold so lifting the finger does not open the photo picker.
-    addHeaderButton(PHOTO, "识图", "从系统相册选择棋盘图片", () -> files.pick(DocumentActions.IMAGE))
-        .setOnLongClickListener(v -> true);
+    addHeaderButton(FLIP, "翻转", "翻转棋盘视角", this::flip);
   }
 
   private ToolButton addHeaderButton(
