@@ -30,7 +30,7 @@ final class BlindVoice {
   private final RecordedMoves recordedMoves;
   private Speaker actualSpeaker;
   private volatile int inputTicket, speechTicket;
-  private int pending, misses;
+  private int pending;
   private long quietUntil;
   private boolean requesting, requestedContinuous;
   boolean continuous, preparing, listening;
@@ -56,7 +56,9 @@ final class BlindVoice {
   }
 
   void microphone() {
-    if (listening || preparing) {
+    if (continuous) {
+      toggleContinuous();
+    } else if (listening || preparing) {
       pause();
     } else if (!a.voiceTurn()) {
       feedback = "请等到己方行棋";
@@ -96,7 +98,6 @@ final class BlindVoice {
   private void begin(boolean repeat) {
     if (!active() || a.blindManual) return;
     feedback = "";
-    misses = 0;
     continuous = repeat;
     if (repeat && (preparing || listening)) cancelInput();
     if (!repeat) interruptSpeech();
@@ -171,7 +172,6 @@ final class BlindVoice {
   void announce(boolean replace) {
     if (!active()) return;
     feedback = "";
-    misses = 0;
     Position p = a.game.pos();
     boolean ended = !p.hasMove();
     String text = a.game.ply() == 0
@@ -232,23 +232,26 @@ final class BlindVoice {
 
   private void listen() {
     final int ticket = ++inputTicket;
-    final boolean handsFree = continuous;
     final Game game = a.game;
     final Position position = game.pos();
+    // Legal move generation temporarily mutates the board. Only touch a private copy on audio.
+    final Position dialogue = continuous ? Position.parse(position.fen()) : null;
     preparing = true;
     update();
     audio.execute(() -> {
       try {
         if (ticket != inputTicket) return;
-        recognizer.prepare(handsFree);
+        recognizer.prepare(dialogue != null);
         long rest = quietUntil - SystemClock.elapsedRealtime();
         if (rest > 0) SystemClock.sleep(rest);
         if (ticket != inputTicket) return;
-        List<String> words = record(ticket, handsFree ? 64 : 8);
+        List<String> words = record(ticket, dialogue);
+        if (ticket != inputTicket) return;
         main.post(() -> {
           if (ticket != inputTicket || !active()) return;
           cancelInput();
-          if (game != a.game || position != a.game.pos() || !a.voiceTurn() || !a.hasWindowFocus()) {
+          if (game != a.game || position != a.game.pos() || speaking()
+              || !a.voiceTurn() || !a.hasWindowFocus()) {
             pause();
             return;
           }
@@ -263,12 +266,14 @@ final class BlindVoice {
               : wasListening ? "麦克风不可用，请重试" : "语音启动失败，请检查麦克风和存储空间";
           update();
         });
+      } finally {
+        recognizer.endTurn();
       }
     });
   }
 
   @SuppressLint("MissingPermission") // Only entered from a granted foreground microphone request.
-  private List<String> record(int ticket, int timeoutSeconds) throws IOException {
+  private List<String> record(int ticket, Position dialogue) throws IOException {
     int channel = AudioFormat.CHANNEL_IN_MONO, encoding = AudioFormat.ENCODING_PCM_16BIT;
     int min = AudioRecord.getMinBufferSize(RATE, channel, encoding);
     if (min <= 0) throw new IOException("不支持录音");
@@ -288,34 +293,48 @@ final class BlindVoice {
         update();
       });
       short[] samples = new short[1280];
-      long end = SystemClock.elapsedRealtime() + timeoutSeconds * 1000L;
-      for (int total = 0; ticket == inputTicket && total < RATE * timeoutSeconds && SystemClock.elapsedRealtime() < end;) {
+      long tapDeadline = SystemClock.elapsedRealtime() + 8000;
+      int tapRemaining = RATE * 8;
+      while (ticket == inputTicket) {
+        if (dialogue == null && (tapRemaining <= 0 || SystemClock.elapsedRealtime() >= tapDeadline))
+          break;
         int count = mic.read(samples, 0, samples.length);
         if (count <= 0) throw new IOException("录音中断");
-        total += count;
+        if (ticket != inputTicket) break;
+        if (dialogue == null) tapRemaining -= count;
         int peak = 0;
         for (int i = 0; i < count; i++) peak = Math.max(peak, Math.abs((int) samples[i]));
         float level = Math.min(1f, peak / 7200f);
         main.post(() -> {
           if (ticket == inputTicket && a.blindScreen != null) a.blindScreen.level(level);
         });
-        if (recognizer.accept(samples, count)) break;
+        if (!recognizer.accept(samples, count)) continue;
+        if (dialogue == null) break;
+        // A speech endpoint ends a single utterance, not the player's turn. Keep the same
+        // microphone open and silently discard silence, chatter, wrong-side and illegal moves.
+        List<String> words = recognizer.utterance();
+        if (SpokenMove.matchContinuous(dialogue, words) != null) return words;
       }
     } finally {
       mic.release();
     }
-    return ticket == inputTicket ? recognizer.finish() : Collections.emptyList();
+    return ticket == inputTicket && dialogue == null ? recognizer.finish() : Collections.emptyList();
   }
 
   void submit(List<String> words) {
     if (!active() || !a.voiceTurn() || a.blindManual) return;
+    if (continuous) {
+      if (speaking() || !a.hasWindowFocus()) return;
+      String move = SpokenMove.matchContinuous(a.game.pos(), words);
+      if (move != null) a.humanMove(move);
+      return;
+    }
     String move = SpokenMove.match(a.game.pos(), words);
     if (move != null) {
       a.humanMove(move);
       return;
     }
     boolean empty = words == null || words.isEmpty() || words.get(0) == null || words.get(0).trim().isEmpty();
-    if (empty || ++misses >= 2) continuous = false;
     feedback = empty ? "没听清，请再试一次" : "未匹配到唯一的合法走法，请重说";
     speak(empty ? "没听清请重说" : "走法无效请重说", true);
   }

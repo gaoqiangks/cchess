@@ -124,4 +124,39 @@ public class VoiceAudioTests extends InstrumentationTestCase {
       assertTrue(decode(recognizer, new byte[0], false).isEmpty());
     }
   }
+
+  public void testDialogueKeepsDecodingAfterLongSilenceAndRejectedUtterances() throws IOException {
+    Context context = getInstrumentation().getTargetContext();
+    Position black = Position.parse(Position.START).after("h2e2");
+    try (OfflineMoveRecognizer recognizer = new OfflineMoveRecognizer(context)) {
+      recognizer.prepare(true);
+      short[] block = new short[1280];
+      int endpoints = 0;
+      for (int i = 0; i < 875; i++) { // 70 seconds at 16 kHz, without a wall-clock wait.
+        if (!recognizer.accept(block, block.length)) continue;
+        assertTrue(recognizer.utterance().isEmpty());
+        endpoints++;
+      }
+      assertTrue(endpoints > 0);
+      for (String phrase : new String[] {"红方炮二平五", "马二进二", "黑方马二进三"}) {
+        byte[] pcm = MoveSpeaker.pcm(context, phrase);
+        ShortBuffer buffer = ShortBuffer.allocate(pcm.length / 2 + 32000);
+        buffer.put(ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()).rewind();
+        String accepted = null;
+        while (buffer.hasRemaining()) {
+          int n = Math.min(buffer.remaining(), block.length);
+          buffer.get(block, 0, n);
+          if (recognizer.accept(block, n)) {
+            String m = SpokenMove.matchContinuous(black, recognizer.utterance());
+            if (m != null) {
+              assertNull(accepted);
+              accepted = m;
+            }
+          }
+        }
+        if (phrase.startsWith("黑方")) assertEquals(phrase, "b9c7", accepted);
+        else assertNull(phrase, accepted);
+      }
+    }
+  }
 }

@@ -22,13 +22,13 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-/** Single-worker, one utterance per prepare/finish pair. Keeps only the model between turns. */
+/** One decoder per player turn. A continuous turn can contain many separate utterances. */
 final class OfflineMoveRecognizer implements AutoCloseable {
   private static final String MODEL = "vosk-model-small-cn-0.22";
   private static final String PIECES = "炮马兵卒车相士帅将";
   private static final String NUMBERS = "一二三四五六七八九";
   private static final String ACTIONS = "进退平";
-  private static final Pattern COMMAND = Pattern.compile("(?:[红黑]方?)?走?(?:[" + PIECES
+  private static final Pattern COMMAND = Pattern.compile("(?:[红黑][方棋]?)?走?(?:[" + PIECES
       + "][" + NUMBERS + "]|[前中后" + NUMBERS + "][" + PIECES + "])[" + ACTIONS
       + "][" + NUMBERS + "]");
 
@@ -48,8 +48,8 @@ final class OfflineMoveRecognizer implements AutoCloseable {
     }
     recognizer = new Recognizer(model, 16000f, grammar());
     recognizer.setWords(true);
-    // Leave room for thinking in hands-free play, but end a spoken move promptly.
-    if (continuous) recognizer.setEndpointerDelays(60f, .7f, 64f);
+    // Bound each decoding segment. Silent endpoints do not time out the conversation.
+    if (continuous) recognizer.setEndpointerDelays(15f, .7f, 30f);
   }
 
   boolean accept(short[] pcm, int n) {
@@ -58,10 +58,23 @@ final class OfflineMoveRecognizer implements AutoCloseable {
     return n > 0 && recognizer.acceptWaveForm(pcm, n);
   }
 
+  // getResult completes the current segment and allows the next acceptWaveForm on this decoder.
+  List<String> utterance() throws IOException {
+    return decode(recognizer.getResult());
+  }
+
   List<String> finish() throws IOException {
     if (recognizer == null) return Collections.emptyList();
     try {
-      JSONObject result = new JSONObject(recognizer.getFinalResult());
+      return decode(recognizer.getFinalResult());
+    } finally {
+      endTurn();
+    }
+  }
+
+  private static List<String> decode(String json) throws IOException {
+    try {
+      JSONObject result = new JSONObject(json);
       String text = result.optString("text").replace(" ", "");
       if (!COMMAND.matcher(text).matches()) return Collections.emptyList();
       // A single best transcript retains per-word confidence. Never salvage a move
@@ -77,12 +90,10 @@ final class OfflineMoveRecognizer implements AutoCloseable {
       return sum >= 0.8 * words.length() ? Collections.singletonList(text) : Collections.emptyList();
     } catch (JSONException e) {
       throw new IOException("无法解析语音识别结果", e);
-    } finally {
-      endTurn();
     }
   }
 
-  private void endTurn() {
+  void endTurn() {
     if (recognizer != null) {
       recognizer.close();
       recognizer = null;
@@ -100,7 +111,8 @@ final class OfflineMoveRecognizer implements AutoCloseable {
   // This model recognizes both chē and jū as 车. Homophones such as 相/象 and
   // 仕/士 share one token to avoid splitting confidence across equivalent readings.
   private static String grammar() {
-    JSONArray phrases = new JSONArray().put("红 方").put("黑 方").put("[unk]").put("走");
+    JSONArray phrases = new JSONArray().put("红 方").put("黑 方")
+        .put("红 棋").put("黑 棋").put("[unk]").put("走");
     pairs(phrases, PIECES, NUMBERS);
     pairs(phrases, "前中后", PIECES);
     pairs(phrases, NUMBERS, ACTIONS);

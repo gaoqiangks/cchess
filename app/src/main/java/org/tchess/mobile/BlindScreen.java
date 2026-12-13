@@ -95,7 +95,7 @@ final class BlindScreen {
         bar.addView(labels, new LayoutParams(0, -1, 1));
         LinearLayout toggle = ui.col();
         toggle.setGravity(Gravity.CENTER);
-        toggle.addView(label("连续听招", 12, Ui.MUTED, false));
+        toggle.addView(label("连续对话", 12, Ui.MUTED, false));
         addSwitch(toggle);
         bar.addView(toggle, ui.d(74), -1);
         controls.addView(bar, -1, ui.d(54));
@@ -217,7 +217,7 @@ final class BlindScreen {
   }
 
   private void addSwitch(LinearLayout parent) {
-    parent.setContentDescription("连续听招");
+    parent.setContentDescription("连续对话");
     parent.setOnClickListener(v -> voice.toggleContinuous());
     parent.setFocusable(true);
     handsFree = new Switch(a);
@@ -238,8 +238,8 @@ final class BlindScreen {
       LinearLayout row = ui.row();
       row.setPadding(ui.d(6), 0, ui.d(4), 0);
       LinearLayout description = ui.col();
-      description.addView(ui.title("连续听招", 16));
-      if (!small) description.addView(ui.label("轮到你时，播报完自动听招", 13, Ui.MUTED));
+      description.addView(ui.title("连续对话", 16));
+      if (!small) description.addView(ui.label("轮到你时持续听招，电脑回合暂停", 13, Ui.MUTED));
       row.addView(description, new LayoutParams(0, -2, 1));
       addSwitch(row);
       box.addView(row, -1, ui.d(small ? 46 : 72));
@@ -367,22 +367,29 @@ final class BlindScreen {
     }
     speaker.setText(speakerName(voice.activeSpeaker()));
     mic.setKeepScreenOn(voice.continuous || voice.listening || voice.preparing);
-    mic.setContentDescription(voice.listening || voice.preparing ? "取消听招" : "语音走棋");
+    mic.setContentDescription(voice.continuous ? "停止连续对话"
+        : voice.listening || voice.preparing ? "取消听招" : "语音走棋");
     handsFree.setChecked(voice.continuous);
     handsFree.setEnabled(!ended);
     ((View) handsFree.getParent()).setEnabled(!ended);
     ((View) handsFree.getParent()).setSelected(voice.continuous);
     boolean mine = a.voiceTurn();
-    available(mic, mine);
-    action.setEnabled(mine);
+    boolean canTap = mine && !(voice.continuous && voice.speaking());
+    available(mic, canTap);
+    action.setEnabled(canTap);
     String state = ended ? result : voice.listening ? "正在听招" : voice.preparing ? "正在准备"
         : voice.speaking() ? "正在播报" : !mine ? "等待对方走棋" : "语音走棋";
     action.setText(state);
     action.setTextColor(voice.listening ? Ui.scoreColor(true) : Ui.INK);
     String help = ended ? "可重播最后一着，或开始新局"
+        : voice.listening && voice.continuous
+            ? (withBoard ? "只听走法，点麦克风停止"
+                : "可说“" + (p.red ? "红棋炮二平五”或“炮二平五”" : "黑棋马二进三”或“马二进三”"))
         : voice.listening ? (withBoard ? "点麦克风取消" : "请说一招，点按麦克风可取消")
         : voice.preparing ? "正在加载离线语音，请稍候"
         : !a.message.isEmpty() && !"开局库".equals(a.message) ? a.message
+        : !mine && paused ? "请在下方选择对弈方式继续"
+        : !mine && voice.continuous ? "电脑走棋和播报时暂停听招"
         : !mine ? "对方走棋后将自动播报"
         : voice.continuous ? "播报结束后自动听招"
         : withBoard ? "棋盘仅供查看"

@@ -3,6 +3,7 @@ package org.tchess.mobile;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Match whole Mandarin utterances against the notation of legal moves on this board. */
 final class SpokenMove {
@@ -16,6 +17,10 @@ final class SpokenMove {
     "一1１壹幺衣", "二2２贰貳两兩儿兒", "三3３叁參", "四4４肆", "五5５伍武午舞",
     "六6６陆陸", "七7７柒期齐齊", "八8８捌吧巴", "九9９玖久酒"
   };
+
+  // Only interpret a qí sound as 棋 immediately after an explicit side. 七 in 马七进六 is a file.
+  private static final String QI = "[棋碁旗其奇齐齊七]";
+  private static final Pattern SIDE_SUFFIX = Pattern.compile("^(?:方" + QI + "?|" + QI + "方?)");
 
   private static String key(String text) {
     StringBuilder out = new StringBuilder();
@@ -33,6 +38,14 @@ final class SpokenMove {
   }
 
   static String match(Position position, List<String> alternatives) {
+    return match(position, alternatives, false);
+  }
+
+  static String matchContinuous(Position position, List<String> alternatives) {
+    return match(position, alternatives, true);
+  }
+
+  private static String match(Position position, List<String> alternatives, boolean continuous) {
     if (position == null || alternatives == null) return null;
     Set<String> commands = new HashSet<>();
     for (String raw : alternatives) {
@@ -41,14 +54,16 @@ final class SpokenMove {
       if (text.isEmpty()) continue;
       if ("红紅黑".indexOf(text.charAt(0)) >= 0) {
         if ((text.charAt(0) != '黑') != position.red) return null;
-        text = text.substring(text.startsWith("方", 1) ? 2 : 1);
+        if (continuous) text = SIDE_SUFFIX.matcher(text.substring(1)).replaceFirst("");
+        else text = text.substring(text.startsWith("方", 1) ? 2 : 1);
       }
       if (text.startsWith("走")) text = text.substring(1);
       // Never extract a move from a sentence, negation, question or sequence of moves.
-      if (text.length() > 4) return null;
+      if (text.length() > 4 || (continuous && text.length() != 4)) return null;
       if (text.length() == 4) commands.add(key(text));
     }
-    if (commands.isEmpty()) return null;
+    // Do not let legality turn conflicting hands-free transcripts into a guessed move.
+    if (commands.isEmpty() || (continuous && commands.size() != 1)) return null;
 
     String found = null;
     for (int from = 0; from < 90; from++) {

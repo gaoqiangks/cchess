@@ -391,7 +391,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     ui(() -> {
       View root = a.getWindow().getDecorView();
       assertNull(find(root, v -> v instanceof BoardView));
-      for (String label : new String[] {"退出盲棋", "手动走棋", "语音走棋", "连续听招", "重播", "上一步", "下一步"})
+      for (String label : new String[] {"退出盲棋", "手动走棋", "语音走棋", "连续对话", "重播", "上一步", "下一步"})
         assertNotNull(label, text(root, label));
       for (String label : new String[] {"摆子", "存谱", "换先", "识图", "分析面板"})
         assertNull(label, text(root, label));
@@ -627,6 +627,43 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     assertFalse(ui(() -> a.board.flipped));
     click("退出盲棋");
     assertTrue(ui(() -> a.board.flipped && a.prefs.flag("flip", false)));
+  }
+
+  public void testContinuousDialogueNeverMovesForTheComputer() throws Exception {
+    openBlindGame();
+    ui(() -> {
+      a.voice.pause();
+      // Even a paused computer can accept a manual board tap. Never accept audio on its behalf.
+      a.mode = MainActivity.Mode.HUMAN_BLACK;
+      a.paused = true;
+      a.voice.continuous = true;
+      assertFalse(a.voiceTurn());
+      a.voice.submit(Collections.singletonList("炮二平五"));
+      assertEquals(0, a.game.ply());
+      a.game.play("h2e2");
+      assertTrue(a.voiceTurn());
+      a.voice.announce(true);
+      a.voice.submit(Collections.singletonList("黑棋马二进三"));
+      assertEquals(1, a.game.ply());
+      a.voice.pause();
+      a.voice.continuous = true;
+      for (String s : new String[] {"", "等一下", "黑马二进二", "红马二进三", "现在几点"}) {
+        a.voice.submit(Collections.singletonList(s));
+        assertTrue(a.voice.continuous);
+        assertFalse(a.voice.speaking());
+        assertTrue(a.voice.feedback.isEmpty());
+        assertEquals(1, a.game.ply());
+      }
+      a.voice.submit(Collections.singletonList("黑棋马二进三"));
+      assertEquals("h2e2 b9c7", a.game.history());
+      assertFalse(a.voiceTurn());
+      a.voice.submit(Collections.singletonList("马二进三"));
+      assertEquals(2, a.game.ply());
+      a.voice.focusLost();
+      assertFalse(a.voice.continuous);
+      a.stopEngineAndPlayback();
+      return null;
+    });
   }
 
   public void testBlindSpeechAcceptsOnlyUniqueLegalMovesAndNavigatesHistory() throws Exception {

@@ -634,8 +634,9 @@ public final class MainActivity extends Activity {
   }
 
   boolean voiceTurn() {
+    // A paused engine, missing weights or a delayed book reply never grant its side to the mic.
     return blind && !blindManual && foreground && !editing && !closed
-        && canTouch() && game.pos().hasMove();
+        && !engineSide() && !once && canTouch() && game.pos().hasMove();
   }
 
   private void updateStatus() {
