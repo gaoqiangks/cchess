@@ -64,6 +64,21 @@ final class SpokenMove {
     return found;
   }
 
+  static String sentence(String phrase) {
+    // Keep the original notation on the board, and disambiguate polyphones only in the spoken text.
+    String text = SpokenMove.say(phrase).replace('相', '象').replace('仕', '士');
+    if (text.endsWith("请重说")) return text.replace("请重说", "，请重说。");
+    if (text.startsWith("行棋", 2)) {
+      return text.substring(0, 4) + (text.length() == 4 ? "" : "，" + text.substring(4)) + "。";
+    }
+    if (text.length() >= 6 && (text.startsWith("红方") || text.startsWith("黑方"))) {
+      String move = text.substring(2, 6).replace('将', '匠');
+      String tail = text.substring(6);
+      return text.substring(0, 2) + "，" + move + (tail.isEmpty() ? "" : "，" + tail) + "。";
+    }
+    return text + "。";
+  }
+
   static String say(String notation) {
     if (notation == null) return "";
     StringBuilder out = new StringBuilder();

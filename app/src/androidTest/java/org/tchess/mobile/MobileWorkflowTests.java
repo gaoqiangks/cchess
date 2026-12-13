@@ -505,6 +505,52 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     assertBoardImage(false);
   }
 
+  public void testBlindSpeakerChoicesAndLegacyPreference() throws Exception {
+    openBlindGame();
+    SharedPreferences prefs = a.prefs.data;
+    String choice = prefs.getString("blindSpeaker", null);
+    boolean hadFlag = prefs.contains("blindSystemSpeech"), flag = prefs.getBoolean("blindSystemSpeech", true);
+    try {
+      ui(() -> {
+        prefs.edit().remove("blindSpeaker").putBoolean("blindSystemSpeech", false).apply();
+        assertEquals(BlindVoice.Speaker.RECORDING, a.voice.preferredSpeaker());
+        prefs.edit().putBoolean("blindSystemSpeech", true).apply();
+        assertEquals(BlindVoice.Speaker.SYSTEM, a.voice.preferredSpeaker());
+        prefs.edit().remove("blindSystemSpeech").apply();
+        assertEquals(BlindVoice.Speaker.HUAYAN, a.voice.preferredSpeaker());
+        return null;
+      });
+      click("播报声音");
+      AccessibilityNodeInfo system = dialogText("系统中文语音");
+      AccessibilityNodeInfo settings = dialogText("打开系统语音设置");
+      assertTrue(system.isCheckable() && !system.isChecked());
+      assertTrue(settings.isClickable() && !settings.isCheckable());
+      Rect left = new Rect(), right = new Rect();
+      system.getBoundsInScreen(left);
+      settings.getBoundsInScreen(right);
+      assertTrue("设置应位于系统声音的右侧", left.right <= right.left
+          && left.top < right.bottom && left.bottom > right.top);
+      assertTrue(dialogText("Huayan 离线语音").isChecked());
+      assertTrue(dialogText("简单合成语音").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      waitFor(() -> a.hasWindowFocus() && a.voice.preferredSpeaker() == BlindVoice.Speaker.RECORDING);
+      click("播报声音");
+      assertTrue(dialogText("简单合成语音").isChecked());
+      assertTrue(dialogText("Huayan 离线语音").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      waitFor(() -> a.hasWindowFocus() && a.voice.preferredSpeaker() == BlindVoice.Speaker.HUAYAN
+          && !a.voice.speaking());
+      assertEquals(BlindVoice.Speaker.HUAYAN, ui(() -> a.voice.activeSpeaker()));
+      assertEquals("", ui(() -> a.voice.feedback));
+      recreateActivity();
+      waitFor(() -> a.hasWindowFocus() && a.blind);
+      assertEquals(BlindVoice.Speaker.HUAYAN, ui(() -> a.voice.preferredSpeaker()));
+    } finally {
+      SharedPreferences.Editor restore = prefs.edit().putString("blindSpeaker", choice);
+      if (hadFlag) restore.putBoolean("blindSystemSpeech", flag);
+      else restore.remove("blindSystemSpeech");
+      restore.commit();
+    }
+  }
+
   public void testBlindBlackAtBottomOnRevealAndManualInput() throws Exception {
     openBlindGame();
     submitSpeech("炮二平五");

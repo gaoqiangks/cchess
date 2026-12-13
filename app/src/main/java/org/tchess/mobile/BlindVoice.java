@@ -1,5 +1,6 @@
 package org.tchess.mobile;
 
+import ai.onnxruntime.OrtException;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.pm.PackageManager;
@@ -14,9 +15,12 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
 
 /** One foreground turn at a time. Playback and microphone capture never run concurrently. */
 final class BlindVoice {
+  enum Speaker { SYSTEM, HUAYAN, RECORDING }
+
   static final int REQUEST = 317;
   private static final int RATE = 16000;
   private final MainActivity a;
@@ -24,7 +28,8 @@ final class BlindVoice {
   private final ExecutorService audio = Executors.newSingleThreadExecutor();
   private final OfflineMoveRecognizer recognizer;
   private final SystemMoveSpeaker systemSpeaker;
-  boolean usingBackup;
+  private final HuayanSpeaker huayan;
+  private Speaker actualSpeaker;
   private volatile int inputTicket, speechTicket;
   private int pending, misses;
   private long quietUntil;
@@ -36,6 +41,7 @@ final class BlindVoice {
     a = activity;
     recognizer = new OfflineMoveRecognizer(a.getApplicationContext());
     systemSpeaker = new SystemMoveSpeaker(a);
+    huayan = new HuayanSpeaker(a);
   }
 
   private boolean active() {
@@ -125,22 +131,35 @@ final class BlindVoice {
 
   void leave() {
     pause();
-    usingBackup = false;
+    actualSpeaker = null;
     audio.execute(() -> {
       systemSpeaker.close();
+      huayan.close();
       recognizer.close();
     });
   }
 
-  boolean preferSystem() {
-    return a.prefs.flag("blindSystemSpeech", true);
+  Speaker preferredSpeaker() {
+    String choice = a.prefs.text("blindSpeaker", "");
+    for (Speaker speaker : Speaker.values()) if (speaker.name().equals(choice)) return speaker;
+    // The old flag was only stored when the user explicitly picked a voice.
+    if (a.prefs.data.contains("blindSystemSpeech"))
+      return a.prefs.flag("blindSystemSpeech", true) ? Speaker.SYSTEM : Speaker.RECORDING;
+    return Speaker.HUAYAN;
   }
 
-  void selectSpeaker(boolean system) {
+  Speaker activeSpeaker() {
+    return actualSpeaker == null ? preferredSpeaker() : actualSpeaker;
+  }
+
+  void selectSpeaker(Speaker speaker) {
     pause();
-    a.prefs.set("blindSystemSpeech", system);
-    usingBackup = false;
-    audio.execute(systemSpeaker::close);
+    a.prefs.set("blindSpeaker", speaker.name());
+    actualSpeaker = null;
+    audio.execute(() -> {
+      systemSpeaker.close();
+      if (speaker != Speaker.HUAYAN) huayan.close();
+    });
     announce(true);
   }
 
@@ -165,11 +184,31 @@ final class BlindVoice {
     speak(text, replace);
   }
 
+  private Speaker play(Speaker choice, String phrase, BooleanSupplier cancelled) {
+    if (choice == Speaker.SYSTEM && systemSpeaker.play(phrase, cancelled)) return Speaker.SYSTEM;
+    if (cancelled.getAsBoolean()) return null;
+    if (choice != Speaker.RECORDING) {
+      try {
+        huayan.play(phrase, cancelled);
+        return Speaker.HUAYAN;
+      } catch (IOException | OrtException | RuntimeException | LinkageError ex) {
+        huayan.close();
+      }
+    }
+    if (cancelled.getAsBoolean()) return null;
+    try {
+      MoveSpeaker.play(a.getApplicationContext(), phrase, cancelled);
+      return Speaker.RECORDING;
+    } catch (IOException | RuntimeException ex) {
+      return null;
+    }
+  }
+
   private void speak(String phrase, boolean replace) {
     cancelInput();
     if (replace) interruptSpeech();
     final int session = speechTicket;
-    final boolean system = preferSystem();
+    final Speaker choice = preferredSpeaker();
     pending++;
     update();
     audio.execute(() -> {
@@ -178,21 +217,13 @@ final class BlindVoice {
       long gap = quietUntil - SystemClock.elapsedRealtime();
       if (gap > 0) SystemClock.sleep(gap);
       if (session != speechTicket) return;
-      boolean synthesized = system && systemSpeaker.play(phrase, () -> session != speechTicket);
-      boolean ok = true;
-      try {
-        if (!synthesized)
-          MoveSpeaker.play(a.getApplicationContext(), phrase, () -> session != speechTicket);
-      } catch (IOException | RuntimeException ex) {
-        ok = false;
-      }
+      Speaker played = play(choice, phrase, () -> session != speechTicket);
       quietUntil = SystemClock.elapsedRealtime() + 280;
-      boolean played = ok;
       main.post(() -> {
         if (session != speechTicket || !active()) return;
         pending--;
-        usingBackup = system && !synthesized;
-        if (!played) feedback = "播报失败，请检查音频输出";
+        actualSpeaker = played;
+        if (played == null) feedback = "播报失败，请检查音频输出";
         if (pending == 0 && continuous && a.voiceTurn()) listen();
         update();
       });

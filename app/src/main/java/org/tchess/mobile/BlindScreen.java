@@ -1,5 +1,6 @@
 package org.tchess.mobile;
 
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.ColorStateList;
@@ -8,10 +9,14 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.LinearLayout.LayoutParams;
+import android.widget.RadioButton;
+import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+import org.tchess.mobile.BlindVoice.Speaker;
 
 /** A voice-first surface sharing only the current game with the regular board layout. */
 final class BlindScreen {
@@ -251,7 +256,9 @@ final class BlindScreen {
     else {
       speaker = button("", Ui.panelAccent(), this::chooseSpeaker);
       speaker.setContentDescription("播报声音");
-      row.addView(speaker, ui.d(88), -1);
+      speaker.setMaxLines(1);
+      speaker.setAutoSizeTextTypeUniformWithConfiguration(11, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+      row.addView(speaker, ui.d(96), -1);
     }
     row.addView(button("新局", Ui.panelAccent(), () ->
         ui.confirm("开始新局", "结束当前对局，按原对弈方式重新开始？", () -> a.newGame(a.mode))),
@@ -259,21 +266,70 @@ final class BlindScreen {
     box.addView(row, -1, ui.d(small || withBoard ? 44 : 56));
   }
 
+  private static String speakerName(Speaker sound) {
+    switch (sound) {
+      case SYSTEM: return "系统语音";
+      case HUAYAN: return "Huayan";
+      default: return "简单合成语音";
+    }
+  }
+
+  private RadioButton speakerChoice(AlertDialog dialog, Speaker sound, String label) {
+    RadioButton option = new RadioButton(dialog.getContext());
+    option.setText(label);
+    option.setTextSize(16);
+    option.setMinHeight(ui.d(56));
+    option.setPadding(ui.d(6), ui.d(6), ui.d(6), ui.d(6));
+    boolean selected = sound == voice.preferredSpeaker();
+    option.setChecked(selected);
+    option.setButtonTintList(ColorStateList.valueOf(selected ? Ui.panelAccent() : Ui.MUTED));
+    option.setTextColor(selected ? Ui.panelAccent() : Ui.INK);
+    option.setOnClickListener(v -> {
+      dialog.dismiss();
+      voice.selectSpeaker(sound);
+    });
+    return option;
+  }
+
   private void chooseSpeaker() {
     voice.pause();
-    String title = voice.usingBackup ? "系统中文语音不可用，已改用内置录音" : "播报声音";
-    ui.choose(title, new String[] {"系统中文语音（默认）", "内置录音", "打开系统语音设置"},
-        i -> {
-          if (i < 2) {
-            voice.selectSpeaker(i == 0);
-            return;
-          }
-          try {
-            a.startActivity(new Intent("com.android.settings.TTS_SETTINGS"));
-          } catch (ActivityNotFoundException | SecurityException e) {
-            a.notice("请在手机设置中搜索“文字转语音”，选择中文语音包");
-          }
-        });
+    ScrollView scroll = new ScrollView(a);
+    LinearLayout rows = ui.col();
+    rows.setPadding(ui.d(16), ui.d(8), ui.d(20), 0);
+    scroll.addView(rows);
+    AlertDialog dialog = new AlertDialog.Builder(a)
+        .setTitle("播报声音").setView(scroll).setNegativeButton("返回", null).create();
+    Speaker preferred = voice.preferredSpeaker(), active = voice.activeSpeaker();
+    if (preferred != active) {
+      String status = speakerName(preferred) + " 暂不可用，当前使用 " + speakerName(active);
+      TextView note = ui.label(status, 14, Ui.MUTED);
+      note.setPadding(ui.d(8), 0, 0, ui.d(6));
+      rows.addView(note);
+    }
+    LinearLayout system = ui.row();
+    system.addView(speakerChoice(dialog, Speaker.SYSTEM, "系统中文语音"), new LayoutParams(0, -2, 1));
+    Button settings = new Button(dialog.getContext(), null, android.R.attr.borderlessButtonStyle);
+    settings.setText("设置");
+    settings.setContentDescription("打开系统语音设置");
+    settings.setTextColor(Ui.panelAccent());
+    settings.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3390b9ac),
+        ui.shape(Ui.ACTIVE, 12), null));
+    settings.setMinWidth(ui.d(64));
+    settings.setMinHeight(ui.d(48));
+    settings.setPadding(ui.d(12), ui.d(4), ui.d(12), ui.d(4));
+    settings.setOnClickListener(v -> {
+      dialog.dismiss();
+      try {
+        a.startActivity(new Intent("com.android.settings.TTS_SETTINGS"));
+      } catch (ActivityNotFoundException | SecurityException e) {
+        a.notice("请在手机设置中搜索“文字转语音”，选择中文语音包");
+      }
+    });
+    system.addView(settings);
+    rows.addView(system, -1, -2);
+    rows.addView(speakerChoice(dialog, Speaker.HUAYAN, "Huayan 离线语音"), -1, -2);
+    rows.addView(speakerChoice(dialog, Speaker.RECORDING, speakerName(Speaker.RECORDING)), -1, -2);
+    dialog.show();
   }
 
   private void chooseMode() {
@@ -309,7 +365,7 @@ final class BlindScreen {
       hint.setText(ended ? result : a.board.selected < 0 ? "点起点和落点，或直接拖动走棋" : "请选择落点");
       return;
     }
-    speaker.setText(voice.preferSystem() && !voice.usingBackup ? "系统语音" : "内置录音");
+    speaker.setText(speakerName(voice.activeSpeaker()));
     mic.setKeepScreenOn(voice.continuous || voice.listening || voice.preparing);
     mic.setContentDescription(voice.listening || voice.preparing ? "取消听招" : "语音走棋");
     handsFree.setChecked(voice.continuous);

@@ -33,17 +33,17 @@ public class VoiceAudioTests extends InstrumentationTestCase {
     return recognizer.finish();
   }
 
-  public void testSystemSpeakerUsesWholeMandarinPhrases() {
-    assertEquals("红方，炮二平五。", SystemMoveSpeaker.sentence("红方炮二平五"));
-    assertEquals("黑方，马八进七。", SystemMoveSpeaker.sentence("黑方马８进７"));
-    assertEquals("红方，居九平八，将军。", SystemMoveSpeaker.sentence("红方车九平八将军"));
-    assertEquals("黑方，匠五进一。", SystemMoveSpeaker.sentence("黑方将５进１"));
-    assertEquals("红方，象三进五。", SystemMoveSpeaker.sentence("红方相三进五"));
-    assertEquals("红方，士六进五。", SystemMoveSpeaker.sentence("红方仕六进五"));
-    assertEquals("黑方，炮八平五，黑方胜。", SystemMoveSpeaker.sentence("黑方炮８平５黑方胜"));
-    assertEquals("红方行棋。", SystemMoveSpeaker.sentence("红方行棋"));
-    assertEquals("黑方行棋，将军。", SystemMoveSpeaker.sentence("黑方行棋将军"));
-    assertEquals("没听清，请重说。", SystemMoveSpeaker.sentence("没听清请重说"));
+  public void testSpeakersUseWholeMandarinPhrases() {
+    assertEquals("红方，炮二平五。", SpokenMove.sentence("红方炮二平五"));
+    assertEquals("黑方，马八进七。", SpokenMove.sentence("黑方马８进７"));
+    assertEquals("红方，居九平八，将军。", SpokenMove.sentence("红方车九平八将军"));
+    assertEquals("黑方，匠五进一。", SpokenMove.sentence("黑方将５进１"));
+    assertEquals("红方，象三进五。", SpokenMove.sentence("红方相三进五"));
+    assertEquals("红方，士六进五。", SpokenMove.sentence("红方仕六进五"));
+    assertEquals("黑方，炮八平五，黑方胜。", SpokenMove.sentence("黑方炮８平５黑方胜"));
+    assertEquals("红方行棋。", SpokenMove.sentence("红方行棋"));
+    assertEquals("黑方行棋，将军。", SpokenMove.sentence("黑方行棋将军"));
+    assertEquals("没听清，请重说。", SpokenMove.sentence("没听清请重说"));
   }
 
   public void testSystemSpeakerUsesInstalledChineseVoices() {
@@ -56,6 +56,43 @@ public class VoiceAudioTests extends InstrumentationTestCase {
         Collections.emptySet())));
     assertFalse(SystemMoveSpeaker.localChinese(new Voice("missing", Locale.CHINA, 300, 200, false,
         Collections.singleton(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))));
+  }
+
+  public void testHuayanVocabularyAndTones() throws Exception {
+    try (HuayanSpeaker speaker = new HuayanSpeaker(getInstrumentation().getTargetContext())) {
+      for (String text : new String[] {"红方行棋", "黑方行棋将军", "没听清请重说", "走法无效请重说",
+          "红方车一平二将军", "黑方卒７进１", "黑方将５平４", "红方帅五进一红方胜",
+          "黑方前炮退８黑方胜", "红方后马进三", "黑方中卒进１", "红方兵七进一", "黑方象３进５",
+          "红方仕六进五", "黑方士４进５", "红方相九进七"}) {
+        long[] encoded = speaker.encode(text);
+        assertEquals(1L, encoded[0]);
+        assertEquals(2L, encoded[encoded.length - 1]);
+        for (int i = 1; i < encoded.length; i += 2) assertEquals(0L, encoded[i]);
+      }
+      assertTrue(java.util.Arrays.equals(speaker.encode("黑方車８平９"), speaker.encode("黑方居八平九")));
+      assertFalse(java.util.Arrays.equals(speaker.encode("匠"), speaker.encode("将")));
+      try {
+        speaker.encode("未知");
+        fail("拒绝不在象棋词表中的文字");
+      } catch (IOException expected) {
+        assertTrue(expected.getMessage().contains("未收录"));
+      }
+    }
+  }
+
+  public void testHuayanSynthesizesOfflineAndReopens() throws Exception {
+    try (HuayanSpeaker speaker = new HuayanSpeaker(getInstrumentation().getTargetContext())) {
+      for (String move : new String[] {"红方炮二平五", "黑方马８进７", "黑方卒７进１将军"}) {
+        byte[] data = speaker.synthesize(move, () -> false);
+        assertTrue(data.length > HuayanSpeaker.RATE && data.length < HuayanSpeaker.RATE * 12);
+        ShortBuffer pcm = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+        int voiced = 0;
+        while (pcm.hasRemaining()) if (Math.abs(pcm.get()) > 500) voiced++;
+        assertTrue("合成音频不应静音", voiced > 1000);
+        if (move.startsWith("红方")) speaker.close();
+      }
+      assertNull(speaker.synthesize("黑方行棋", () -> true));
+    }
   }
 
   public void testBothSidesRoundTripThroughOfflineModel() throws IOException {

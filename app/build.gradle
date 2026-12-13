@@ -8,8 +8,8 @@ android {
         applicationId 'org.tchess.mobile'
         minSdk 26
         targetSdk 35
-        versionCode 43
-        versionName '0.2.41'
+        versionCode 44
+        versionName '0.2.42'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
     }
@@ -28,17 +28,24 @@ dependencies {
     implementation 'com.android.tools.build:apksig:9.2.1'
 }
 
-def voiceModel = file('src/main/assets/voice/vosk-model-small-cn-0.22.zip')
+def voiceModels = [
+    'vosk-model-small-cn-0.22.zip': '3af8b0e7e0f835ae9d414ce5df580237a3cfb08d586c9fbbb0f7ff29ad5b14ba',
+    'zh_CN-huayan-medium.onnx': '04234ec24907e9efa7e153669e07d4e0cf6d260adc005323aa929386dae53f86'
+]
+def voiceAssets = file('src/main/assets/voice')
 def verifyVoiceModel = tasks.register('verifyVoiceModel') {
-    inputs.files(voiceModel)
+    inputs.files(voiceModels.keySet().collect { new File(voiceAssets, it) })
     doLast {
-        if (!voiceModel.isFile()) {
-            throw new GradleException('Run python tools/install_voice_model.py before building cchess.')
-        }
-        def sha = java.security.MessageDigest.getInstance('SHA-256')
-        voiceModel.eachByte(65536) { bytes, count -> sha.update(bytes, 0, count) }
-        if (sha.digest().encodeHex().toString() != '3af8b0e7e0f835ae9d414ce5df580237a3cfb08d586c9fbbb0f7ff29ad5b14ba') {
-            throw new GradleException('Unexpected voice model. Run python tools/install_voice_model.py.')
+        voiceModels.each { name, expected ->
+            File model = new File(voiceAssets, name)
+            if (!model.isFile()) {
+                throw new GradleException("Missing $name. Run python tools/install_voice_model.py")
+            }
+            def sha = java.security.MessageDigest.getInstance('SHA-256')
+            model.eachByte(65536) { bytes, count -> sha.update(bytes, 0, count) }
+            if (sha.digest().encodeHex().toString() != expected) {
+                throw new GradleException("Invalid $name. Run python tools/install_voice_model.py again.")
+            }
         }
     }
 }

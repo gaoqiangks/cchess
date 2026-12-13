@@ -24,21 +24,6 @@ final class SystemMoveSpeaker implements AutoCloseable {
     this.context = context.getApplicationContext();
   }
 
-  static String sentence(String phrase) {
-    // Keep the original notation on the board, and disambiguate polyphones only in the spoken text.
-    String text = SpokenMove.say(phrase).replace('相', '象').replace('仕', '士');
-    if (text.endsWith("请重说")) return text.replace("请重说", "，请重说。");
-    if (text.startsWith("行棋", 2)) {
-      return text.substring(0, 4) + (text.length() == 4 ? "" : "，" + text.substring(4)) + "。";
-    }
-    if (text.length() >= 6 && (text.startsWith("红方") || text.startsWith("黑方"))) {
-      String move = text.substring(2, 6).replace('将', '匠');
-      String tail = text.substring(6);
-      return text.substring(0, 2) + "，" + move + (tail.isEmpty() ? "" : "，" + tail) + "。";
-    }
-    return text + "。";
-  }
-
   static boolean localChinese(Voice voice) {
     if (voice == null || voice.getLocale() == null || voice.isNetworkConnectionRequired()) return false;
     String language = voice.getLocale().getLanguage();
@@ -118,7 +103,7 @@ final class SystemMoveSpeaker implements AutoCloseable {
           }
         });
         // speak() just queues synthesis. Only onDone allows the next move or microphone.
-        played = engine.speak(sentence(phrase), TextToSpeech.QUEUE_FLUSH, new Bundle(), id)
+        played = engine.speak(SpokenMove.sentence(phrase), TextToSpeech.QUEUE_FLUSH, new Bundle(), id)
             == TextToSpeech.SUCCESS && completion.await(cancelled, 12000);
       }
     } catch (InterruptedException ex) {

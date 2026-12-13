@@ -8,3 +8,4 @@ local.properties
 /app/src/main/assets/model/rakuxq-pose.onnx
 /app/src/main/assets/model/rakuxq-layout.onnx
 /app/src/main/assets/voice/vosk-model-small-cn-0.22.zip
+/app/src/main/assets/voice/zh_CN-huayan-medium.onnx

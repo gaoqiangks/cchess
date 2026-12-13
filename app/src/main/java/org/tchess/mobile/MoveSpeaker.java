@@ -59,7 +59,10 @@ final class MoveSpeaker {
 
   static void play(Context context, String phrase, BooleanSupplier cancelled) throws IOException {
     if (cancelled.getAsBoolean()) return;
-    byte[] data = pcm(context, phrase);
+    playPcm(context, pcm(context, phrase), RATE, cancelled);
+  }
+
+  static void playPcm(Context context, byte[] data, int rate, BooleanSupplier cancelled) throws IOException {
     if (cancelled.getAsBoolean()) return;
     AudioManager manager = context.getSystemService(AudioManager.class);
     if (manager == null || manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).length == 0)
@@ -77,7 +80,7 @@ final class MoveSpeaker {
                   new AudioFormat.Builder()
                       .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                       .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                      .setSampleRate(RATE)
+                      .setSampleRate(rate)
                       .build())
               .setTransferMode(AudioTrack.MODE_STATIC)
               .setBufferSizeInBytes(data.length)
@@ -88,7 +91,7 @@ final class MoveSpeaker {
       track.play();
       int frames = data.length / 2;
       // A lost route can leave the playback head stationary. Bound the wait in that case.
-      long deadline = SystemClock.elapsedRealtime() + frames * 1000L / RATE + 1500;
+      long deadline = SystemClock.elapsedRealtime() + frames * 1000L / rate + 1500;
       while (track.getPlaybackHeadPosition() < frames) {
         if (cancelled.getAsBoolean()) return;
         if (SystemClock.elapsedRealtime() >= deadline) throw new IOException("报招播放超时");

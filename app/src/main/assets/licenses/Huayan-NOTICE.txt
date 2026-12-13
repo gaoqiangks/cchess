@@ -1,0 +1,21 @@
+Piper zh_CN-huayan-medium (22,050 Hz, one Mandarin voice)
+
+The offline blindfold announcer runs the Huayan Medium ONNX model using
+the application's ONNX Runtime. It does not install an Android TTS service.
+
+Model with Sherpa metadata, unchanged
+https://huggingface.co/csukuangfj/vits-piper-zh_CN-huayan-medium/tree/8baec97632a57257b09073b7986f4d319efdc29a
+SHA-256 04234ec24907e9efa7e153669e07d4e0cf6d260adc005323aa929386dae53f86
+
+Original Piper voice and model card
+https://huggingface.co/rhasspy/piper-voices/tree/main/zh/zh_CN/huayan/medium
+See Huayan-MODEL_CARD.txt for training provenance. The card lists the
+dataset license as unknown and identifies the Lessac fine-tune. No new
+license is granted for the model by this application. Check the applicable
+voice and dataset terms before redistribution.
+
+The short chess lexicon in voice/huayan-phones.txt was prepared from
+Mandarin phonemes using eSpeak NG through piper-tts, with adjustments for
+chess readings and tones. Columns are the normalized character, phonetic
+spelling, and the corresponding IDs from the model's phoneme_id_map.
+No general eSpeak dictionary or separate Piper or Sherpa runtime is included.
