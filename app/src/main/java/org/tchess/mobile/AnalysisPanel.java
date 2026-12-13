@@ -2,7 +2,6 @@ package org.tchess.mobile;
 
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
@@ -74,41 +73,20 @@ final class AnalysisPanel extends ScrollView {
       }
   }
 
-  private String rate(long nps) {
-    if (nps >= 1000000) return String.format(Locale.ROOT, "%.2fM", nps / 1000000d);
-    return nps >= 1000 ? String.format(Locale.ROOT, "%.2fK", nps / 1000d) : String.valueOf(nps);
-  }
-
-  private CharSequence metrics(Engine.Info info, boolean multiple) {
-    String prefix = multiple ? "线路" + info.line + "  " : "";
-    String value = info.score == null ? "—" : (info.mate ? "#" : "") + info.score;
-    return TextUtils.concat(prefix + "深度:" + info.depth + " 分数:" + value,
-        String.format(Locale.ROOT, " NPS:%s 时间:%.2f秒  ", rate(info.nps), info.time / 1000d),
-        a.liveScore(info));
-  }
-
   private final class Line {
     final LinearLayout view = ui.col();
-    final TextView title;
+    final AnalysisMetrics title = new AnalysisMetrics(a, false);
     final LinearLayout grid = ui.col();
     String previous = "", first = "", fen = "";
     boolean wasCompact;
 
     Line() {
-      title = ui.label("", 13, Ui.panelAccent());
-      title.setMaxLines(2);
-      if (android.os.Build.VERSION.SDK_INT >= 29)
-        title.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED);
-      title.setAutoSizeTextTypeUniformWithConfiguration(
-          10, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-      title.setPadding(ui.d(3), ui.d(5), 0, ui.d(4));
-      view.addView(title);
+      view.addView(title, -1, -2);
       view.addView(grid);
     }
 
     void bind(Engine.Info info, boolean compact, boolean multiple) {
-      title.setText(metrics(info, multiple));
-      title.setContentDescription("分析线路 " + info.line + "，" + title.getText());
+      title.bind(info, multiple);
       String position = a.game.pos().fen();
       if (info.pv.equals(previous) && position.equals(fen) && wasCompact == compact) return;
       previous = info.pv;

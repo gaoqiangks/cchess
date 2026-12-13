@@ -175,11 +175,10 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
         });
   }
 
-  private void assertScoreText(String prefix, String label, int color) {
+  private void assertScoreText(String label, int color) {
     View root = a.getWindow().getDecorView();
-    TextView t = (TextView) find(root, v -> v instanceof TextView
-        && ((TextView) v).getText().toString().startsWith(prefix));
-    assertNotNull(prefix, t);
+    TextView t = (TextView) text(root, label);
+    assertNotNull(label, t);
     CharSequence text = t.getText();
     int start = text.toString().indexOf(label);
     assertTrue(text.toString(), start >= 0 && text instanceof Spanned);
@@ -214,8 +213,10 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
               boolean red = side == 0;
               int relative = (turn == 0) == red ? cp : -cp;
               String label = (red ? "红优" : "黑优") + relative;
-              assertScoreText("深度 7", label, Ui.scoreColor(red));
-              assertScoreText("深度:7", label, Ui.scoreColor(red));
+              assertScoreText(label, Ui.scoreColor(red));
+              assertTrue(text(a.getWindow().getDecorView(), "导航面板").performClick());
+              assertScoreText(label, Ui.scoreColor(red));
+              assertTrue(text(a.getWindow().getDecorView(), "分析面板").performClick());
               a.flip();
             }
           }
@@ -226,6 +227,54 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
       }
       return null;
     });
+  }
+
+  public void testAnalysisMetricsUseFixedColumns() throws Exception {
+    initial();
+    click("分析面板");
+    View root = ui(() -> a.getWindow().getDecorView());
+    AnalysisPanel panel = ui(() -> (AnalysisPanel) find(root, v -> v instanceof AnalysisPanel));
+    assertNotNull(panel);
+    String[][] cases = {
+        {"depth 7 score cp 20 time 50100", "红优20", "深度7", "时间50.10秒"},
+        {"depth 34 score cp 20000 time 50200", "红优20000", "深度34", "时间50.20秒"},
+        {"depth 128 score cp -20000 time 5000", "红优-20000", "深度128", "时间05.00秒"},
+        {"depth 999 score mate -12 time 1234560", "红方被杀12步", "深度999", "时间1234.56秒"}
+    };
+    for (boolean multi : new boolean[] {false, true}) {
+      Rect[] first = null;
+      for (String[] sample : cases) {
+        ui(() -> {
+          java.util.Map<Integer, Engine.Info> lines = new java.util.TreeMap<>();
+          lines.put(1, Engine.Info.parse("info " + sample[0] + " nps 869860 pv b2e2"));
+          if (multi) lines.put(2, Engine.Info.parse("info multipv 2 depth 12 score cp 10 pv h2e2"));
+          panel.display(lines, !multi, "");
+          return null;
+        });
+        getInstrumentation().waitForIdleSync();
+        Rect[] columns = ui(() -> {
+          String description = "分析线路 1，" + sample[1] + "，" + sample[2] + "，" + sample[3];
+          View row = text(panel, description);
+          assertNotNull(description, row);
+          assertNull(find(row, v -> v instanceof TextView
+              && ((TextView) v).getText().toString().matches(".*(NPS|分数).*")));
+          Rect[] bounds = new Rect[3];
+          for (int i = 0; i < 3; i++) {
+            TextView cell = (TextView) text(row, sample[i + 1]);
+            assertNotNull(sample[i + 1], cell);
+            bounds[i] = screenBounds(cell);
+            assertTrue(sample[i + 1], cell.getPaint().measureText(sample[i + 1]) <= cell.getWidth() + 1);
+            if (i > 0) assertTrue(bounds[i - 1].right <= bounds[i].left);
+          }
+          return bounds;
+        });
+        if (first == null) first = columns;
+        else for (int i = 0; i < 3; i++) {
+          assertEquals(first[i].left, columns[i].left);
+          assertEquals(first[i].width(), columns[i].width());
+        }
+      }
+    }
   }
 
   public void testChartShowsSavedScoreFromBoardBottom() throws Exception {
@@ -960,7 +1009,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     click("开始或停止持续分析");
     Predicate<View> firstLine =
         v ->
-            v instanceof TextView
+            v instanceof AnalysisMetrics
                 && v.getContentDescription() != null
                 && v.getContentDescription().toString().startsWith("分析线路 1，");
     waitFor(() -> {

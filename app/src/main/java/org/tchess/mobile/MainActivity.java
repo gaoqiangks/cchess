@@ -40,6 +40,7 @@ public final class MainActivity extends Activity {
   private LinearLayout root, body, boardArea, detail, header, editorArea;
   private FrameLayout panel;
   private TextView status, summary;
+  private AnalysisMetrics statusMetrics;
   private LinearLayout panelTabs, statusRow, extraTools;
   private View redBalance;
   private ToolButton redControl,
@@ -274,6 +275,7 @@ public final class MainActivity extends Activity {
     status = null;
     statusRow = null;
     summary = null;
+    statusMetrics = null;
     panel = null;
     panelTabs = null;
     extraTools = null;
@@ -386,6 +388,9 @@ public final class MainActivity extends Activity {
     summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
     statusRow.addView(summary, new LinearLayout.LayoutParams(0, -1, 1));
     summary.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+    statusMetrics = new AnalysisMetrics(this, true);
+    statusMetrics.setVisibility(View.GONE);
+    statusRow.addView(statusMetrics, new LinearLayout.LayoutParams(0, -1, 1));
     panel = new FrameLayout(this);
     right.addView(panel, new LinearLayout.LayoutParams(-1, 0, 1));
     buildBottomTools();
@@ -663,8 +668,11 @@ public final class MainActivity extends Activity {
     Engine.Info info = lines.get(1);
     Integer score = info == null ? game.node().getScore() : info.redScore(game.pos().red);
     redBalance.setScaleX(score == null ? .5f : .5f + .49f * (float) Math.tanh(score / 500d));
-    if (thinking && info != null && info.depth > 0)
-      s = TextUtils.concat("深度 " + info.depth + "   ", liveScore(info));
+    // The analysis tab already has a full metrics row for each line.
+    boolean showMetrics = tab != 1 && thinking && info != null && info.depth > 0;
+    summary.setVisibility(showMetrics ? View.GONE : View.VISIBLE);
+    statusMetrics.setVisibility(showMetrics ? View.VISIBLE : View.GONE);
+    if (showMetrics) statusMetrics.bind(info, false);
     summary.setSingleLine(true);
     summary.setMaxWidth(ui.d(205));
     summary.setText(prefs.flag("status", true) ? s : "");
