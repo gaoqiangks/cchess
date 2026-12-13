@@ -236,10 +236,11 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     AnalysisPanel panel = ui(() -> (AnalysisPanel) find(root, v -> v instanceof AnalysisPanel));
     assertNotNull(panel);
     String[][] cases = {
-        {"depth 7 score cp 20 time 50100", "红优20", "深度7", "时间50.10秒"},
-        {"depth 34 score cp 20000 time 50200", "红优20000", "深度34", "时间50.20秒"},
-        {"depth 128 score cp -20000 time 5000", "红优-20000", "深度128", "时间05.00秒"},
-        {"depth 999 score mate -12 time 1234560", "红方被杀12步", "深度999", "时间1234.56秒"}
+        {"depth 20 score cp 20 time 20000", "深度20", "时间20.00秒", "红优20"},
+        {"depth 7 score cp 20 time 50100", "深度7", "时间50.10秒", "红优20"},
+        {"depth 34 score cp 20000 time 50200", "深度34", "时间50.20秒", "红优20000"},
+        {"depth 128 score cp -20000 time 5000", "深度128", "时间05.00秒", "红优-20000"},
+        {"depth 999 score mate -12 time 1234560", "深度999", "时间1234.56秒", "红方被杀12步"}
     };
     for (boolean multi : new boolean[] {false, true}) {
       Rect[] first = null;
