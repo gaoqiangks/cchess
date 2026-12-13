@@ -1,0 +1,18 @@
+Mandarin blindfold chess announcements
+
+The 920 whole-move recordings and 9 prompts in voice/moves were synthesized
+offline with Kokoro-82M-v1.1-zh, voice zm_009, and encoded as mono 24 kHz
+Ogg Vorbis. The APK contains the rendered audio only. It does not distribute
+the Kokoro weights or the speaker embedding.
+
+The upstream model card lists Apache-2.0.
+https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh
+
+ONNX conversion and voice
+https://huggingface.co/onnx-community/Kokoro-82M-v1.1-zh-ONNX/tree/6cc0f0d2ebe369a68b0df87c2b65c1af8c0ac3e3
+
+Mandarin pronunciation reference for Kokoro phone symbols
+https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_1/blob/main/lexicon-zh.txt
+
+See tools/voice/generate_calls.py and tools/voice/render_calls.py in the
+source tree for the inventory, chess pronunciations and rendering process.

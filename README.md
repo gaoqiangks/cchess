@@ -32,7 +32,7 @@
 
 - **下棋。** 默认你执红，可以点选或拖动走棋。如果这步会让己方将帅受攻，应用会提示「不能送将」，你可以重新选落点。点顶部「新局」直接回到标准开局，沿用当前红黑方设置。「红方」「黑方」分别切换该方是否由引擎托管，长按任一方可打开对弈选项。底部「上一步」「下一步」可逐着浏览，长按分别悔棋和选分支。点顶部「翻转」可切换棋盘视角。
 - **语音盲棋。** 点「菜单 → 盲棋」打开独立页面。进入时会播报当前行棋方或上一着，之后按顺序播报双方走法。点「重播」可再听一次。「上一步」「下一步」会回到对应棋步并播报。点左上角「退出」即可在原局面继续明棋。
-- **播报声音。** 盲棋默认用随包的 Huayan 离线语音整句报招，无需另装语音包。升级后保留已手动选择的声音。点语音页底部的声音名称，可选「系统中文语音」「Huayan 离线语音」或「简单合成语音」，选好会重播当前一着。点「系统中文语音」右侧的「设置」只打开手机语音设置。系统中文语音不可用时自动尝试 Huayan，Huayan 不可用时会切换到「简单合成语音」，用预制的普通话片段拼接报招。
+- **播报声音。** 默认使用「整招语音」。每招四个字一次录好，另配行棋方、将军、胜负等提示，共 929 条，离线可用。升级时，原 Huayan 选项自动切换为「整招语音」，其他选择保持不变。点盲棋页底部的声音名称可切换声音并重播当前一着。点「系统中文语音」右侧的「设置」只打开手机语音设置。系统中文语音不可用时自动尝试「整招语音」，缺少录音时由「简单合成语音」拼接普通话片段报招。
 - **查看棋盘。** 点盲棋页底部的「显示棋盘」，可看到当前棋子和上一着的起点、落点。语音页的棋盘只供查看，手动页可继续点选或拖动走棋。点「隐藏棋盘」恢复盲棋，当前棋步不变。
 - **棋盘朝向。** 盲棋中选择「我执黑」时黑方在下，选择「我执红」时红方在下。「双方手动」保留当前方向。手动页点「翻转」可临时换边，切换语音和手动时保持该视角，退出盲棋后恢复普通棋盘原来的方向。
 - **语音走棋。** 轮到你时点麦克风，首次使用需允许录音。看到「正在听招」后，用普通话一次说一招，例如「炮二平五」「马八进七」或「前车平六」。识别结果只对应一招合法走法时才会落子。打开「连续听招」后，轮到你时会在播报结束后自动开始听招。如果约一分钟内没有说话，连续听招会自动关闭。切到后台或离开语音页也会停止听招。语音在手机上离线处理，应用不保存或上传录音。
@@ -65,7 +65,7 @@ python tools/install_rakuxq_photo_models.py
 
 Linux 或 macOS 可使用 `./gradlew`。调试包在 `app/build/outputs/apk/debug/`。发布任务生成未签名的 APK，可以用自己的 Android 发布密钥和 `apksigner` 签名。GitHub Releases 提供已签名的安装包。
 
-构建调试包或发布包前，运行一次 `python tools/install_voice_model.py` 获取 Vosk 中文识别模型和 Huayan Medium 语音合成模型。已有文件时可传入 `--from-file Vosk压缩包路径`、`--huayan-file Huayan模型路径`。脚本与 Gradle 均校验 SHA-256。Huayan 直接从 APK 读取，手机首次开启语音输入时，Vosk 模型会解压到应用私有目录，需约 65 MiB 可用空间。
+构建调试包或发布包前，运行一次 `python tools/install_voice_model.py` 获取 Vosk 中文识别模型。已有文件时可传入 `--from-file Vosk压缩包路径`。脚本与 Gradle 均校验 SHA-256。首次使用语音输入时，模型会解压到应用私有目录，需约 65 MiB 可用空间。整招语音随源码提供，常规构建无需下载语音合成模型。可用 [generate_calls.py](tools/voice/generate_calls.py) 导出报招清单，用 [render_calls.py](tools/voice/render_calls.py) 在电脑上重新生成音频。
 
 构建发布包前，另需运行实拍识别模型安装脚本。脚本从固定的上游版本下载 RakuXQ 实拍补识别所需的两份 ONNX 权重，并核对 SHA-256。发布构建会再次核对两份权重并把它们打包进 APK。已下载的权重也可以通过 `--from-dir` 指定目录导入。装好后可直接离线识图。
 
@@ -138,7 +138,7 @@ adb shell am instrument -w -e class org.tchess.mobile.VoiceAudioTests,org.tchess
 
 ## 来源与许可
 
-- 盲棋用 Vosk Android 0.3.75 和小型中文模型 0.22 离线识别走法。内置合成使用 Piper Huayan Medium 和现有 ONNX Runtime，另支持系统文字转语音及 cedict-tts 的 CC0 普通话录音片段。Huayan 上游模型卡将训练数据许可列为未知，再分发前请核实相关授权。[Huayan 来源说明](app/src/main/assets/licenses/Huayan-NOTICE.txt) · [模型卡](app/src/main/assets/licenses/Huayan-MODEL_CARD.txt) · [识别模型和依赖许可](app/src/main/assets/licenses/VoiceRecognition-NOTICE.txt) · [报招录音来源](app/src/main/assets/licenses/MoveSpeaker-NOTICE.txt)
+- 盲棋用 Vosk Android 0.3.75 和小型中文模型 0.22 离线识别走法。「整招语音」由 Kokoro v1.1 中文模型预先合成，APK 仅包含合成好的录音。另支持系统文字转语音和基于 cedict-tts 的 CC0 普通话录音片段。[整招语音来源](app/src/main/assets/licenses/RecordedMoves-NOTICE.txt) · [识别模型和依赖许可](app/src/main/assets/licenses/VoiceRecognition-NOTICE.txt) · [简单合成语音来源](app/src/main/assets/licenses/MoveSpeaker-NOTICE.txt)
 
 - 实拍补识别移植自 RakuXQ 的本地 ONNX 流程。APK 内两份预训练模型由 Chinese Chess Recognition 发布，固定版本上游标注为 MIT。[RakuXQ 源码](https://github.com/rakulgt/rakuxq/tree/33d7117db1db9d66506cc500f0c0a1a713908198) · [代码许可](app/src/main/assets/licenses/RakuXQ-MIT.txt) · [模型来源与许可](app/src/main/assets/licenses/RakuXQ-Models-NOTICE.txt) · [模型校验值](tools/rakuxq_photo_models.json)
 

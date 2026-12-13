@@ -1,6 +1,5 @@
 package org.tchess.mobile;
 
-import ai.onnxruntime.OrtException;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.pm.PackageManager;
@@ -19,7 +18,7 @@ import java.util.function.BooleanSupplier;
 
 /** One foreground turn at a time. Playback and microphone capture never run concurrently. */
 final class BlindVoice {
-  enum Speaker { SYSTEM, HUAYAN, RECORDING }
+  enum Speaker { SYSTEM, WHOLE_MOVE, RECORDING }
 
   static final int REQUEST = 317;
   private static final int RATE = 16000;
@@ -28,7 +27,7 @@ final class BlindVoice {
   private final ExecutorService audio = Executors.newSingleThreadExecutor();
   private final OfflineMoveRecognizer recognizer;
   private final SystemMoveSpeaker systemSpeaker;
-  private final HuayanSpeaker huayan;
+  private final RecordedMoves recordedMoves;
   private Speaker actualSpeaker;
   private volatile int inputTicket, speechTicket;
   private int pending, misses;
@@ -41,7 +40,7 @@ final class BlindVoice {
     a = activity;
     recognizer = new OfflineMoveRecognizer(a.getApplicationContext());
     systemSpeaker = new SystemMoveSpeaker(a);
-    huayan = new HuayanSpeaker(a);
+    recordedMoves = new RecordedMoves(a);
   }
 
   private boolean active() {
@@ -134,18 +133,19 @@ final class BlindVoice {
     actualSpeaker = null;
     audio.execute(() -> {
       systemSpeaker.close();
-      huayan.close();
+      recordedMoves.close();
       recognizer.close();
     });
   }
 
   Speaker preferredSpeaker() {
     String choice = a.prefs.text("blindSpeaker", "");
+    if ("HUAYAN".equals(choice)) return Speaker.WHOLE_MOVE;
     for (Speaker speaker : Speaker.values()) if (speaker.name().equals(choice)) return speaker;
     // The old flag was only stored when the user explicitly picked a voice.
     if (a.prefs.data.contains("blindSystemSpeech"))
       return a.prefs.flag("blindSystemSpeech", true) ? Speaker.SYSTEM : Speaker.RECORDING;
-    return Speaker.HUAYAN;
+    return Speaker.WHOLE_MOVE;
   }
 
   Speaker activeSpeaker() {
@@ -158,7 +158,7 @@ final class BlindVoice {
     actualSpeaker = null;
     audio.execute(() -> {
       systemSpeaker.close();
-      if (speaker != Speaker.HUAYAN) huayan.close();
+      if (speaker != Speaker.WHOLE_MOVE) recordedMoves.close();
     });
     announce(true);
   }
@@ -189,10 +189,10 @@ final class BlindVoice {
     if (cancelled.getAsBoolean()) return null;
     if (choice != Speaker.RECORDING) {
       try {
-        huayan.play(phrase, cancelled);
-        return Speaker.HUAYAN;
-      } catch (IOException | OrtException | RuntimeException | LinkageError ex) {
-        huayan.close();
+        recordedMoves.play(phrase, cancelled);
+        return Speaker.WHOLE_MOVE;
+      } catch (IOException | RuntimeException | LinkageError ex) {
+        recordedMoves.close();
       }
     }
     if (cancelled.getAsBoolean()) return null;

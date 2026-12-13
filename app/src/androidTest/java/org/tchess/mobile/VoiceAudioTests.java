@@ -58,40 +58,45 @@ public class VoiceAudioTests extends InstrumentationTestCase {
         Collections.singleton(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))));
   }
 
-  public void testHuayanVocabularyAndTones() throws Exception {
-    try (HuayanSpeaker speaker = new HuayanSpeaker(getInstrumentation().getTargetContext())) {
-      for (String text : new String[] {"红方行棋", "黑方行棋将军", "没听清请重说", "走法无效请重说",
-          "红方车一平二将军", "黑方卒７进１", "黑方将５平４", "红方帅五进一红方胜",
-          "黑方前炮退８黑方胜", "红方后马进三", "黑方中卒进１", "红方兵七进一", "黑方象３进５",
-          "红方仕六进五", "黑方士４进５", "红方相九进七"}) {
-        long[] encoded = speaker.encode(text);
-        assertEquals(1L, encoded[0]);
-        assertEquals(2L, encoded[encoded.length - 1]);
-        for (int i = 1; i < encoded.length; i += 2) assertEquals(0L, encoded[i]);
-      }
-      assertTrue(java.util.Arrays.equals(speaker.encode("黑方車８平９"), speaker.encode("黑方居八平九")));
-      assertFalse(java.util.Arrays.equals(speaker.encode("匠"), speaker.encode("将")));
-      try {
-        speaker.encode("未知");
-        fail("拒绝不在象棋词表中的文字");
-      } catch (IOException expected) {
-        assertTrue(expected.getMessage().contains("未收录"));
+  public void testRecordedMoveKeysAndAssets() throws Exception {
+    assertEquals("红方/车九平八/将军", String.join("/", RecordedMoves.clips("红方居九平八将军")));
+    assertEquals("黑方/将五平四/黑方胜", String.join("/", RecordedMoves.clips("黑方將５平４黑方胜")));
+    assertEquals("黑方/前车退八", String.join("/", RecordedMoves.clips("黑方前車退8")));
+    assertEquals("红方/士六进五", String.join("/", RecordedMoves.clips("红方仕六进五")));
+    assertEquals("红方/象三进五", String.join("/", RecordedMoves.clips("红方相三进五")));
+    assertEquals("黑方行棋/将军", String.join("/", RecordedMoves.clips("黑方行棋将军")));
+    assertEquals("没听清请重说", String.join("/", RecordedMoves.clips("没听清请重说")));
+    android.content.res.AssetManager assets = getInstrumentation().getTargetContext().getAssets();
+    String[] files = assets.list("voice/moves");
+    assertEquals(929, files.length);
+    for (String file : files) {
+      assertTrue(file, file.endsWith(".ogg"));
+      String key = file.substring(0, file.length() - 4);
+      assertEquals(key, String.join("/", RecordedMoves.clips(key)));
+      try (android.content.res.AssetFileDescriptor fd = assets.openFd("voice/moves/" + file)) {
+        assertTrue(file, fd.getLength() > 0);
       }
     }
   }
 
-  public void testHuayanSynthesizesOfflineAndReopens() throws Exception {
-    try (HuayanSpeaker speaker = new HuayanSpeaker(getInstrumentation().getTargetContext())) {
-      for (String move : new String[] {"红方炮二平五", "黑方马８进７", "黑方卒７进１将军"}) {
-        byte[] data = speaker.synthesize(move, () -> false);
-        assertTrue(data.length > HuayanSpeaker.RATE && data.length < HuayanSpeaker.RATE * 12);
+  public void testRecordedMovesDecodeOfflineAndReopen() throws Exception {
+    try (RecordedMoves speaker = new RecordedMoves(getInstrumentation().getTargetContext())) {
+      for (String move : new String[] {"红方炮二平五", "黑方马８进７", "黑方卒７进１将军",
+          "黑方将５平４黑方胜", "红方行棋", "黑方行棋将军", "没听清请重说", "走法无效请重说",
+          "红方前车退八", "黑方前炮退９", "红方五兵平一", "黑方中卒进１", "红方帅五进一红方胜"}) {
+        byte[] data = speaker.pcm(move, () -> false);
+        assertTrue(move, data.length > RecordedMoves.RATE && data.length < RecordedMoves.RATE * 12);
         ShortBuffer pcm = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
         int voiced = 0;
         while (pcm.hasRemaining()) if (Math.abs(pcm.get()) > 500) voiced++;
-        assertTrue("合成音频不应静音", voiced > 1000);
+        assertTrue(move, voiced > 1000);
         if (move.startsWith("红方")) speaker.close();
       }
-      assertNull(speaker.synthesize("黑方行棋", () -> true));
+      assertNull(speaker.pcm("黑方行棋", () -> true));
+      try {
+        speaker.pcm("未知", () -> false);
+        fail("未收录的走法应交给备用声音");
+      } catch (IOException expected) { }
     }
   }
 

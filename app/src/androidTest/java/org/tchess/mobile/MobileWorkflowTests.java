@@ -516,8 +516,10 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
         assertEquals(BlindVoice.Speaker.RECORDING, a.voice.preferredSpeaker());
         prefs.edit().putBoolean("blindSystemSpeech", true).apply();
         assertEquals(BlindVoice.Speaker.SYSTEM, a.voice.preferredSpeaker());
-        prefs.edit().remove("blindSystemSpeech").apply();
-        assertEquals(BlindVoice.Speaker.HUAYAN, a.voice.preferredSpeaker());
+        prefs.edit().putString("blindSpeaker", "HUAYAN").apply();
+        assertEquals(BlindVoice.Speaker.WHOLE_MOVE, a.voice.preferredSpeaker());
+        prefs.edit().remove("blindSpeaker").remove("blindSystemSpeech").apply();
+        assertEquals(BlindVoice.Speaker.WHOLE_MOVE, a.voice.preferredSpeaker());
         return null;
       });
       click("播报声音");
@@ -530,19 +532,19 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
       settings.getBoundsInScreen(right);
       assertTrue("设置应位于系统声音的右侧", left.right <= right.left
           && left.top < right.bottom && left.bottom > right.top);
-      assertTrue(dialogText("Huayan 离线语音").isChecked());
+      assertTrue(dialogText("整招语音").isChecked());
       assertTrue(dialogText("简单合成语音").performAction(AccessibilityNodeInfo.ACTION_CLICK));
       waitFor(() -> a.hasWindowFocus() && a.voice.preferredSpeaker() == BlindVoice.Speaker.RECORDING);
       click("播报声音");
       assertTrue(dialogText("简单合成语音").isChecked());
-      assertTrue(dialogText("Huayan 离线语音").performAction(AccessibilityNodeInfo.ACTION_CLICK));
-      waitFor(() -> a.hasWindowFocus() && a.voice.preferredSpeaker() == BlindVoice.Speaker.HUAYAN
+      assertTrue(dialogText("整招语音").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      waitFor(() -> a.hasWindowFocus() && a.voice.preferredSpeaker() == BlindVoice.Speaker.WHOLE_MOVE
           && !a.voice.speaking());
-      assertEquals(BlindVoice.Speaker.HUAYAN, ui(() -> a.voice.activeSpeaker()));
+      assertEquals(BlindVoice.Speaker.WHOLE_MOVE, ui(() -> a.voice.activeSpeaker()));
       assertEquals("", ui(() -> a.voice.feedback));
       recreateActivity();
       waitFor(() -> a.hasWindowFocus() && a.blind);
-      assertEquals(BlindVoice.Speaker.HUAYAN, ui(() -> a.voice.preferredSpeaker()));
+      assertEquals(BlindVoice.Speaker.WHOLE_MOVE, ui(() -> a.voice.preferredSpeaker()));
     } finally {
       SharedPreferences.Editor restore = prefs.edit().putString("blindSpeaker", choice);
       if (hadFlag) restore.putBoolean("blindSystemSpeech", flag);

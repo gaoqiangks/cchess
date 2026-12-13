@@ -269,7 +269,7 @@ final class BlindScreen {
   private static String speakerName(Speaker sound) {
     switch (sound) {
       case SYSTEM: return "系统语音";
-      case HUAYAN: return "Huayan";
+      case WHOLE_MOVE: return "整招语音";
       default: return "简单合成语音";
     }
   }
@@ -327,7 +327,7 @@ final class BlindScreen {
     });
     system.addView(settings);
     rows.addView(system, -1, -2);
-    rows.addView(speakerChoice(dialog, Speaker.HUAYAN, "Huayan 离线语音"), -1, -2);
+    rows.addView(speakerChoice(dialog, Speaker.WHOLE_MOVE, speakerName(Speaker.WHOLE_MOVE)), -1, -2);
     rows.addView(speakerChoice(dialog, Speaker.RECORDING, speakerName(Speaker.RECORDING)), -1, -2);
     dialog.show();
   }

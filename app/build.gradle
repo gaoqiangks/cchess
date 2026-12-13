@@ -8,8 +8,8 @@ android {
         applicationId 'org.tchess.mobile'
         minSdk 26
         targetSdk 35
-        versionCode 44
-        versionName '0.2.42'
+        versionCode 45
+        versionName '0.2.43'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
     }
@@ -18,7 +18,12 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += ['**/libpikafish.so'] } }
-    androidResources { noCompress += ['onnx']; ignoreAssetsPatterns.add('*.nnue') }
+    androidResources {
+        noCompress += ['onnx', 'ogg']
+        ignoreAssetsPatterns.add('*.nnue')
+        // Exclude the old TTS download in existing build directories.
+        ignoreAssetsPatterns.add('zh_CN-huayan-medium.onnx')
+    }
     useLibrary 'android.test.runner'
     useLibrary 'android.test.base'
 }
@@ -29,13 +34,17 @@ dependencies {
 }
 
 def voiceModels = [
-    'vosk-model-small-cn-0.22.zip': '3af8b0e7e0f835ae9d414ce5df580237a3cfb08d586c9fbbb0f7ff29ad5b14ba',
-    'zh_CN-huayan-medium.onnx': '04234ec24907e9efa7e153669e07d4e0cf6d260adc005323aa929386dae53f86'
+    'vosk-model-small-cn-0.22.zip': '3af8b0e7e0f835ae9d414ce5df580237a3cfb08d586c9fbbb0f7ff29ad5b14ba'
 ]
 def voiceAssets = file('src/main/assets/voice')
+def moveAudio = fileTree(new File(voiceAssets, 'moves')) { include '*.ogg' }
 def verifyVoiceModel = tasks.register('verifyVoiceModel') {
+    inputs.files(moveAudio)
     inputs.files(voiceModels.keySet().collect { new File(voiceAssets, it) })
     doLast {
+        if (moveAudio.files.size() != 929 || moveAudio.files.any { it.length() == 0 }) {
+            throw new GradleException("Expected 929 prerecorded Mandarin calls in assets/voice/moves")
+        }
         voiceModels.each { name, expected ->
             File model = new File(voiceAssets, name)
             if (!model.isFile()) {
