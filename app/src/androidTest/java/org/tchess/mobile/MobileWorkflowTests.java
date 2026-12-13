@@ -606,7 +606,9 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     click("显示棋盘");
     assertFalse(ui(() -> a.board.flipped));
     ui(() -> {
-      a.newGame(MainActivity.Mode.HUMAN_BLACK);
+      a.newGame();
+      assertEquals(MainActivity.Mode.BOTH_HUMAN, a.mode);
+      a.pickMode(MainActivity.Mode.HUMAN_BLACK);
       assertTrue(a.board.flipped);
       a.stopEngineAndPlayback();
       return null;
@@ -813,6 +815,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     click("红先走");
     click("完成");
     waitFor(() -> !a.editing);
+    assertManualPosition();
     assertEquals(Character.valueOf('P'), ui(() -> a.game.pos().cells[5][0]));
     assertEquals(Character.valueOf(' '), ui(() -> a.game.pos().cells[6][0]));
     ui(
@@ -1476,6 +1479,114 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
         });
   }
 
+  private void assertManualPosition() throws Exception {
+    ui(() -> {
+      assertEquals(MainActivity.Mode.BOTH_HUMAN, a.mode);
+      assertEquals(a.mode.ordinal(), a.prefs.number("modePlay", -1));
+      assertFalse(a.analysis || a.scoring || a.playing || a.editing);
+      assertTrue(a.board.hints.isEmpty());
+      if (!a.blind) {
+        View root = a.getWindow().getDecorView();
+        for (String label : new String[] {"红方", "黑方", "开始或停止持续分析"})
+          assertFalse(label, text(root, label).isSelected());
+      }
+      return null;
+    });
+  }
+
+  public void testNewGameClearsEngineSidesAndAnalysis() throws Exception {
+    initial();
+    ui(() -> {
+      assertTrue(a.game.play("h2e2"));
+      a.pickMode(MainActivity.Mode.HUMAN_BLACK);
+      a.toggleAnalysis();
+      return null;
+    });
+    waitForAnalysis(false);
+    click("新建棋局");
+    assertManualPosition();
+    assertEquals(Position.START, ui(() -> a.game.pos().fen()));
+    assertEquals(0, (int) ui(() -> a.game.ply()));
+    recreateActivity();
+    waitFor(() -> a.hasWindowFocus() && a.board.isShown());
+    assertManualPosition();
+    ui(() -> {
+      // Start a reply and replace the game before the worker can return its move.
+      a.pickMode(MainActivity.Mode.BOTH_ENGINE);
+      a.newGame();
+      return null;
+    });
+    getInstrumentation().waitForIdleSync();
+    assertManualPosition();
+    tapSquare(7, 7);
+    tapSquare(4, 7);
+    tapSquare(7, 2);
+    tapSquare(4, 2);
+    assertEquals("h2e2 h7e7", ui(() -> a.game.history()));
+    assertManualPosition();
+  }
+
+  public void testBlindNewGameReleasesComputerRed() throws Exception {
+    openBlindGame();
+    submitSpeech("炮二平五");
+    ui(() -> {
+      a.pickMode(MainActivity.Mode.HUMAN_BLACK);
+      return null;
+    });
+    String old = ui(() -> a.session.id);
+    click("新局");
+    assertTrue(dialogText("确定").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    waitFor(() -> !a.session.id.equals(old) && a.hasWindowFocus());
+    assertManualPosition();
+    assertTrue(ui(() -> a.blind && a.voiceTurn() && !a.voice.continuous));
+    assertEquals(Position.START, ui(() -> a.game.pos().fen()));
+    assertNotNull(ui(() -> text(a.getWindow().getDecorView(), "双方手动 ﹀")));
+  }
+
+  public void testImportedAndStudyPositionsStartManual() throws Exception {
+    initial();
+    ui(() -> {
+      a.toggleAnalysis();
+      a.enterEditor(a.game.pos().cells, false);
+      a.finishEditor();
+      return null;
+    });
+    assertManualPosition();
+    assertFalse("应保留所选的黑先走", ui(() -> a.game.pos().red));
+    ui(() -> {
+      a.pickMode(MainActivity.Mode.HUMAN_BLACK);
+      a.toggleAnalysis();
+      a.changeTurn();
+      return null;
+    });
+    assertManualPosition();
+    assertTrue(ui(() -> a.game.pos().red));
+    ui(() -> {
+      a.pickMode(MainActivity.Mode.HUMAN_RED);
+      a.toggleAnalysis();
+      a.study();
+      return null;
+    });
+    assertManualPosition();
+    ui(() -> {
+      a.pickMode(MainActivity.Mode.HUMAN_RED);
+      a.toggleAnalysis();
+      a.enterEditor(a.game.pos().cells, false);
+      a.finishEditor();
+      return null;
+    });
+    assertManualPosition();
+    assertNotNull(ui(() -> a.parentGame));
+    ui(() -> {
+      a.pickMode(MainActivity.Mode.HUMAN_BLACK);
+      a.toggleAnalysis();
+      a.exitStudy();
+      return null;
+    });
+    assertManualPosition();
+    assertNull(ui(() -> a.parentGame));
+  }
+
   public void testNewGameAndIndependentAutosave() throws Exception {
     initial();
     String priorFolder = a.prefs.text("saveTree", "");
@@ -1505,10 +1616,13 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
           () -> {
             a.records.setAuto(a.session.id, false);
             assertTrue(a.records.auto(id[0]));
+            a.pickMode(MainActivity.Mode.HUMAN_RED);
+            a.toggleAnalysis();
             a.files.open(Uri.fromFile(local));
             return true;
           });
       waitFor(() -> id[0].equals(a.session.id));
+      assertManualPosition();
       assertTrue(ui(() -> a.records.auto(a.session.id)));
       assertEquals("h2e2", ui(() -> a.game.manual.getHead().getList().get(0).getMove()));
     } finally {

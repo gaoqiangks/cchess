@@ -95,7 +95,7 @@ public final class MainActivity extends Activity {
     BOTH_ENGINE
   }
 
-  Mode mode = Mode.HUMAN_RED;
+  Mode mode = Mode.BOTH_HUMAN;
   boolean analysis, paused, foreground, closed, editing, playing, scoring, blind;
   boolean scratchFlip;
   private boolean once, thinking;
@@ -133,13 +133,19 @@ public final class MainActivity extends Activity {
       }
     engine = new Engine(this);
     session = new Session(this);
-    game = session.restore();
+    game = session.restoreOrNull();
+    if (game == null) {
+      game = new Game(Position.START);
+      analysis = false;
+      setMode(Mode.BOTH_HUMAN);
+    } else {
+      mode = Mode.values()[Math.min(3, Math.max(0, prefs.number("modePlay", 0)))];
+    }
     records = new RecordCatalog(this, prefs);
     session.id = records.bind(session.uri.isEmpty() ? null : Uri.parse(session.uri), session.id);
     files = new DocumentActions(this);
     menus = new Menus(this);
     files.restore(state);
-    mode = Mode.values()[Math.min(3, Math.max(0, prefs.number("modePlay", 1)))];
     if (blind) blindFlipped = state.getBoolean("blindFlipped", playerPerspective(prefs.flag("flip", false)));
     if (state != null && state.containsKey("draft")) {
       Position p = Position.parse(state.getString("draft"));
@@ -492,7 +498,7 @@ public final class MainActivity extends Activity {
     }
     if (parentGame != null) addHeaderButton(UNDO, "主局", "返回主局", this::exitStudy);
     else addHeaderButton(MENU, "菜单", "打开功能菜单", menus::main);
-    addHeaderButton(NEW, "新局", "新建棋局", () -> newGame(mode));
+    addHeaderButton(NEW, "新局", "新建棋局", this::newGame);
     redControl = addHeaderButton(RED, "红方", "引擎执红，点按切换", () -> toggleEngineSide(true));
     blackControl = addHeaderButton(BLACK, "黑方", "引擎执黑，点按切换", () -> toggleEngineSide(false));
     redControl.setOnLongClickListener(
@@ -1444,28 +1450,32 @@ public final class MainActivity extends Activity {
     if (auto) files.autosave(current);
   }
 
-  void replace(Game next, String name, String uri) {
-    replace(next, name, uri, null);
+  void newGame() {
+    replace(new Game(Position.START), "", "");
   }
 
-  void newGame(Mode nextMode) {
-    replace(new Game(Position.START), "", "", nextMode);
-  }
-
-  private void replace(Game next, String name, String uri, Mode nextMode) {
-    if (records.auto(session.id)) persist();
+  // Changing the game cancels pending replies. Browsing moves in the same game keeps analysis.
+  private void startPosition(Game next) {
     if (blind) voice.pause();
     blindReveal = false;
+    analysis = false;
     pausePlay();
-    parentGame = null;
     game = next;
-    session.reset(name, uri);
-    session.id = records.bind(uri.isEmpty() ? null : Uri.parse(uri), session.id);
-    if (nextMode != null) setMode(nextMode);
+    setMode(Mode.BOTH_HUMAN);
+    if (blind) blindFlipped = prefs.flag("flip", false);
     selected = -1;
     excluded.clear();
+    lastSuggestion = "";
     editing = false;
-    paused = !next.manual.getHead().getList().isEmpty();
+    paused = false;
+  }
+
+  void replace(Game next, String name, String uri) {
+    if (records.auto(session.id)) persist();
+    parentGame = null;
+    startPosition(next);
+    session.reset(name, uri);
+    session.id = records.bind(uri.isEmpty() ? null : Uri.parse(uri), session.id);
     makeLayout();
     persistSoon();
     refreshSearch();
@@ -1477,12 +1487,9 @@ public final class MainActivity extends Activity {
       exitStudy();
       return;
     }
-    pausePlay();
     parentGame = game;
-    game = new Game(game.pos().fen());
     scratchFlip = board.flipped;
-    selected = -1;
-    excluded.clear();
+    startPosition(new Game(game.pos().fen()));
     makeLayout();
     refreshSearch();
   }
@@ -1492,12 +1499,9 @@ public final class MainActivity extends Activity {
     String history = game.history();
     Runnable back =
         () -> {
-          pausePlay();
-          game = parentGame;
-          parentGame = null;
           prefs.set("flip", scratchFlip);
-          selected = -1;
-          excluded.clear();
+          startPosition(parentGame);
+          parentGame = null;
           makeLayout();
           refreshSearch();
         };
@@ -1564,8 +1568,7 @@ public final class MainActivity extends Activity {
     Game next = new Game(position.fen());
     if (imageViewFlipped != null) prefs.set("flip", imageViewFlipped.booleanValue());
     if (parentGame != null) {
-      game = next;
-      editing = false;
+      startPosition(next);
       makeLayout();
       refreshSearch();
       return;

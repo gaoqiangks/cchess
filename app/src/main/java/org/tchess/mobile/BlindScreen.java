@@ -261,7 +261,7 @@ final class BlindScreen {
       row.addView(speaker, ui.d(96), -1);
     }
     row.addView(button("新局", Ui.panelAccent(), () ->
-        ui.confirm("开始新局", "结束当前对局，按原对弈方式重新开始？", () -> a.newGame(a.mode))),
+        ui.confirm("开始新局", "结束当前对局，以双方手动方式开始新局？", a::newGame)),
         ui.d(60), -1);
     box.addView(row, -1, ui.d(small || withBoard ? 44 : 56));
   }

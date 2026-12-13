@@ -31,21 +31,22 @@ final class Session {
     revision = 0;
   }
 
-  Game restore() {
+  // A missing or unreadable snapshot must not revive the previous game's engine settings.
+  Game restoreOrNull() {
     try {
       return writer.submit(this::readSnapshot).get();
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      return new Game(Position.START);
+      return null;
     } catch (java.util.concurrent.ExecutionException e) {
-      return new Game(Position.START);
+      return null;
     }
   }
 
   private Game readSnapshot() {
     try (ObjectInputStream in = new ObjectInputStream(new BufferedInputStream(file.openRead()))) {
       int version = in.readInt();
-      if (version != 1 && version != 2) return new Game(Position.START);
+      if (version != 1 && version != 2) return null;
       String savedId = in.readUTF(), savedUri = in.readUTF(), savedName = in.readUTF();
       boolean savedDirty = in.readBoolean();
       int ply = in.readInt();
@@ -58,7 +59,7 @@ final class Session {
       dirty = savedDirty;
       return g;
     } catch (Exception | StackOverflowError e) {
-      return new Game(Position.START);
+      return null;
     }
   }
 
