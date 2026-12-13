@@ -1,6 +1,7 @@
 package org.tchess.mobile;
 
 import android.content.*;
+import android.database.sqlite.SQLiteDatabase;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -1196,6 +1197,97 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
       Thread.sleep(40);
     } while (SystemClock.elapsedRealtime() < end);
     throw new AssertionError("未在当前窗口找到：" + label);
+  }
+
+  private String importSampleBook(File source, int move) throws Exception {
+    try (SQLiteDatabase db = SQLiteDatabase.openOrCreateDatabase(source, null)) {
+      db.execSQL("CREATE TABLE book (id INTEGER PRIMARY KEY, key BLOB, move INTEGER,"
+          + " score INTEGER, win INTEGER, draw INTEGER, lost INTEGER, valid INTEGER, memo TEXT)");
+      db.execSQL("INSERT INTO book VALUES"
+          + " (1,X'ceb7cef37ac801e079f7df7df00002ebaebaeb02c004653a56939440',?,5,0,0,0,1,NULL)",
+          new Object[] {move});
+    }
+    int index = a.prefs.list("books").size();
+    ui(() -> {
+      a.files.result(DocumentActions.BOOK, new Intent().setData(Uri.fromFile(source)));
+      return null;
+    });
+    waitFor(() -> a.hasWindowFocus() && a.prefs.list("books").size() == index + 1
+        && text(a.getWindow().getDecorView(), source.getName()) != null);
+    return a.prefs.list("books").get(index);
+  }
+
+  public void testDeleteLocalBookOnlyRemovesConfirmedCopy() throws Exception {
+    initial();
+    standardPanel();
+    SharedPreferences.Editor restore = a.prefs.data.edit()
+        .putString("books", a.prefs.data.getString("books", null))
+        .putInt("panelTab", a.prefs.number("panelTab", 1));
+    if (a.prefs.data.contains("bookCutoff")) restore.putInt("bookCutoff", a.prefs.number("bookCutoff", 30));
+    else restore.remove("bookCutoff");
+    File dir = new File(a.getCacheDir(), UUID.randomUUID().toString());
+    assertTrue(dir.mkdir());
+    File first = new File(dir, "甲库.xqb"), second = new File(dir, "乙库.xqb");
+    List<File> copies = new ArrayList<>();
+    try {
+      a.prefs.saveList("books", Collections.emptyList());
+      a.prefs.set("bookCutoff", 30);
+      click("开局库面板");
+      String remove = importSampleBook(first, 0x7774);
+      copies.add(new File(a.books.folder, remove));
+      String keep = importSampleBook(second, 0x7174);
+      copies.add(new File(a.books.folder, keep));
+      click("本地库管理");
+      String title = "本地库 · 按优先级排列";
+      assertNotNull(dialogText(title));
+      for (File source : new File[] {first, second}) {
+        AccessibilityNodeInfo button = dialogText("删除 " + source.getName());
+        assertTrue(button.isVisibleToUser() && button.isClickable());
+        assertEquals("删除", button.getText().toString());
+      }
+      assertTrue(dialogText(first.getName()).performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      assertNotNull(dialogText("上移"));
+      assertTrue(dialogText("下移").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      assertNotNull(dialogText(title));
+      List<String> reordered = java.util.Arrays.asList(keep, remove);
+      assertEquals(reordered, a.prefs.list("books"));
+
+      String deleteFirst = "删除 " + first.getName();
+      assertTrue(dialogText(deleteFirst).performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      assertNotNull(dialogText("删除开局库"));
+      assertTrue(dialogText("取消").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      assertNotNull(dialogText(title));
+      assertEquals(reordered, a.prefs.list("books"));
+      assertTrue(copies.get(0).isFile() && copies.get(1).isFile());
+
+      assertTrue(dialogText(deleteFirst).performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      assertNotNull(dialogText("删除开局库"));
+      assertTrue(dialogText("删除").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      assertNotNull(dialogText(title));
+      assertNotNull(dialogText("删除 " + second.getName()));
+      assertTrue(getInstrumentation().getUiAutomation().getRootInActiveWindow()
+          .findAccessibilityNodeInfosByText(first.getName()).isEmpty());
+      assertTrue(dialogText("返回").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+      waitFor(() -> a.hasWindowFocus() && text(a.getWindow().getDecorView(), second.getName()) != null);
+      assertNull(ui(() -> text(a.getWindow().getDecorView(), first.getName())));
+      assertFalse(copies.get(0).exists());
+      assertTrue(copies.get(1).isFile());
+      assertTrue(first.isFile() && second.isFile());
+      assertEquals(Collections.singletonList(keep), a.prefs.list("books"));
+      recreateActivity();
+      waitFor(() -> text(a.getWindow().getDecorView(), second.getName()) != null);
+      assertNull(ui(() -> text(a.getWindow().getDecorView(), first.getName())));
+      assertEquals(Collections.singletonList(keep), a.prefs.list("books"));
+    } finally {
+      restore.commit();
+      for (File copy : copies) {
+        SQLiteDatabase.deleteDatabase(copy);
+        copy.getParentFile().delete();
+      }
+      SQLiteDatabase.deleteDatabase(first);
+      SQLiteDatabase.deleteDatabase(second);
+      dir.delete();
+    }
   }
 
   public void testBookCorrectionCanBeSelectedWithoutReplacingEitherPrintedBoard() throws Exception {

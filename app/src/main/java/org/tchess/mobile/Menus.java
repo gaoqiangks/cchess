@@ -578,45 +578,99 @@ final class Menus {
   }
 
   void bookList() {
-    List<String> items = p.list("books");
-    List<String> names = new ArrayList<>();
-    names.add("添加 XQB、OBK 或 pfBook");
-    for (String i : items) names.add(new File(i).getName());
-    ui.choose(
-        "本地库 · 按优先级排列",
-        names.toArray(new String[0]),
-        i -> {
-          if (i == 0) {
-            a.files.pick(DocumentActions.BOOK);
-            return;
-          }
-          int at = i - 1;
-          list(
-              names.get(i),
-              new String[] {"上移", "下移", "从列表移除"},
-              () -> bookOrder(items, at, at - 1),
-              () -> bookOrder(items, at, at + 1),
-              () ->
-                  ui.confirm(
-                      "移除本地库",
-                      "移除应用内的开局库副本？",
-                      () -> {
-                        String file = items.remove(at);
-                        p.saveList("books", items);
-                        File copy = new File(a.books.folder, file);
-                        copy.delete();
-                        copy.getParentFile().delete();
-                        a.refreshSearch();
-                      }));
-        });
+    ScrollView scroll = new ScrollView(a);
+    LinearLayout content = ui.col();
+    content.setPadding(ui.d(20), ui.d(10), ui.d(20), ui.d(4));
+    scroll.addView(content);
+    AlertDialog dialog =
+        new AlertDialog.Builder(a)
+            .setTitle("本地库 · 按优先级排列")
+            .setView(scroll)
+            .setNegativeButton("返回", null)
+            .create();
+    TextView add =
+        ui.button(
+            "添加 XQB、OBK 或 pfBook",
+            false,
+            () -> {
+              dialog.dismiss();
+              a.files.pick(DocumentActions.BOOK);
+            });
+    add.setMinHeight(ui.d(48));
+    add.setTextColor(Ui.GREEN);
+    content.addView(add, -1, -2);
+    LinearLayout rows = ui.col();
+    rows.setPadding(0, ui.d(6), 0, 0);
+    content.addView(rows, -1, -2);
+    showBookRows(rows);
+    dialog.show();
   }
 
-  private void bookOrder(List<String> ids, int from, int to) {
-    if (to < 0 || to >= ids.size()) return;
+  private void showBookRows(LinearLayout rows) {
+    rows.removeAllViews();
+    List<String> ids = p.list("books");
+    if (ids.isEmpty()) rows.addView(ui.label("尚未添加本地开局库", 14, Ui.MUTED), -1, ui.d(48));
+    for (String id : ids) {
+      if (rows.getChildCount() > 0) ui.line(rows);
+      String name = new File(id).getName();
+      LinearLayout row = ui.row();
+      row.setPadding(0, ui.d(6), 0, ui.d(6));
+      TextView label = ui.label(name, 16, Ui.INK);
+      label.setMinHeight(ui.d(48));
+      label.setPadding(ui.d(4), ui.d(6), ui.d(10), ui.d(6));
+      label.setFocusable(true);
+      Runnable remove = () -> confirmBookDeletion(rows, id, name);
+      label.setOnClickListener(
+          v -> list(
+              name,
+              new String[] {"上移", "下移", "从列表移除"},
+              () -> moveBook(rows, id, -1),
+              () -> moveBook(rows, id, 1),
+              remove));
+      row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+      TextView delete = ui.button("删除", false, remove);
+      delete.setTextColor(Ui.ACCENT);
+      delete.setContentDescription("删除 " + name);
+      delete.setMinHeight(ui.d(48));
+      row.addView(delete, ui.d(56), -2);
+      rows.addView(row, -1, -2);
+    }
+  }
+
+  private void confirmBookDeletion(LinearLayout rows, String id, String name) {
+    new AlertDialog.Builder(a)
+        .setTitle("删除开局库")
+        .setMessage("确定删除「" + name + "」？\n\n只删除应用内的副本，保留原文件。")
+        .setNegativeButton("取消", null)
+        .setPositiveButton(
+            "删除",
+            (dialog, which) ->
+                a.job(
+                    "正在删除开局库",
+                    () -> {
+                      a.books.deleteCopy(id);
+                      return id;
+                    },
+                    deleted -> {
+                      List<String> ids = p.list("books");
+                      ids.remove(deleted);
+                      updateBooks(rows, ids);
+                    }))
+        .show();
+  }
+
+  private void moveBook(LinearLayout rows, String id, int delta) {
+    List<String> ids = p.list("books");
+    int from = ids.indexOf(id), to = from + delta;
+    if (from < 0 || to < 0 || to >= ids.size()) return;
     Collections.swap(ids, from, to);
+    updateBooks(rows, ids);
+  }
+
+  private void updateBooks(LinearLayout rows, List<String> ids) {
     p.saveList("books", ids);
+    showBookRows(rows);
     a.refreshSearch();
-    bookList();
   }
 
   private void appearance() {

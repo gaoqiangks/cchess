@@ -709,6 +709,28 @@ public class PortTests extends InstrumentationTestCase {
     }
   }
 
+  public void testDeleteOnlyOneOfTwoSameNamedBookCopies() throws Exception {
+    Books books = new Books(target(), new Preferences(target()));
+    String first = UUID.randomUUID() + "/same.xqb", second = UUID.randomUUID() + "/same.xqb";
+    File a = new File(books.folder, first), b = new File(books.folder, second);
+    try {
+      for (File copy : new File[] {a, b}) {
+        assertTrue(copy.getParentFile().mkdir());
+        assertTrue(copy.createNewFile());
+      }
+      books.deleteCopy(second);
+      assertFalse(b.exists());
+      assertFalse(b.getParentFile().exists());
+      books.deleteCopy(second); // A missing copy should still be removable from the list.
+      assertTrue(a.isFile());
+    } finally {
+      for (File copy : new File[] {a, b}) {
+        copy.delete();
+        copy.getParentFile().delete();
+      }
+    }
+  }
+
   public void testCloudProtocolAndNoNetworkDefault() throws Exception {
     Context ctx = target();
     Preferences prefs = new Preferences(ctx);

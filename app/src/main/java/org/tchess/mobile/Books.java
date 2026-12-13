@@ -18,6 +18,18 @@ final class Books {
     folder.mkdirs();
   }
 
+  void deleteCopy(String id) throws IOException {
+    // Imports live in separate subdirectories even when their file names match.
+    File root = folder.getCanonicalFile();
+    File copy = new File(root, id);
+    File dir = copy.getParentFile();
+    if (dir == null || !root.equals(dir.getParentFile()) || !copy.equals(copy.getCanonicalFile()))
+      throw new IOException("开局库副本路径无效");
+    if (copy.exists() && (!copy.isFile() || !copy.delete()))
+      throw new IOException("无法删除「" + copy.getName() + "」的副本，请重试。");
+    dir.delete(); // Only remove the import directory if it is empty.
+  }
+
   static final class Result {
     final List<BookData> rows = new ArrayList<>();
     final List<String> errors = new ArrayList<>();
