@@ -1,0 +1,87 @@
+Mandarin move announcements (assets/voice/prompts)
+
+Based on synthetic Mandarin MP3 files by Christopher J. Howard, generated with Baidu Speech.
+The author dedicates the MP3 files to the public domain under CC0 1.0 Universal.
+Source and audio license: https://github.com/cjhoward/cedict-tts/blob/0155512096a645dd0cfbd88f8d135648c7beb286/README.md#licenses
+Originals: https://raw.githubusercontent.com/cjhoward/cedict-tts/0155512096a645dd0cfbd88f8d135648c7beb286/male/<name>.mp3
+CC0: https://creativecommons.org/publicdomain/zero/1.0/ (see CC0-1.0.txt).
+Only the audio is used. The dictionary, synthesis scripts and speech SDK are not included.
+
+Processing: decode to 16 kHz mono signed 16-bit little-endian PCM, trim silence,
+normalize levels, fade the edges and concatenate syllables for some prompts.
+Only the first syllable of hei1dian4 is used for hei1.
+
+Prompt (without .pcm) and source MP3 names (without .mp3):
+一  yi1
+七  qi1
+三  san1
+中  zhong1
+九  jiu3
+二  er4
+五  wu3
+八  ba1
+六  liu4
+兵  bing1
+前  qian2
+卒  zu2
+后  hou4
+四  si4
+士  shi4
+将  jiang4
+将军  jiang1jun1
+居  ju1
+帅  shuai4
+平  ping2
+没听清  mei2 ting1qing1
+炮  pao4
+红方  hong2 fang1
+胜  sheng4
+行棋  xing2 qi2
+请重说  qing3 chong2 shuo1
+象  xiang4
+走法无效  zou3 fa3 wu2xiao4
+进  jin4
+退  tui4
+马  ma3
+黑方  hei1dian4 fang1
+
+Original MP3 SHA-256 checksums:
+ad88662da7b164a04f44b391ac7b8cd83bc65f088fc842f015d88788565aaf21  ba1.mp3
+770848413fbd04f32d4b05885c409e4df83abea87996451f892a1e9bbb8deb53  bing1.mp3
+63d33095024df2026d6113ca512bed8cb9e0f9859052e01c49c82f888142a8ac  chong2.mp3
+c7c7637a3a3fd1adc0a75cd7144bf039a66e83cb9aa97fefdeb2a294d2d1b6bc  er4.mp3
+751a08879cd9f4431cfe7e8b903de675f50adfaa75add47cf190a3b9e156c6f7  fa3.mp3
+eddc48bc4e40f7646e1dc550635cb30f57c3ec3aeaea707d3b305616fefbf144  fang1.mp3
+4c07dbbf3ac3ec6bcd7b26ff29ff31735c0fe619e0b9c300b02c6920ca92a13b  hei1dian4.mp3
+f6afff9eedfb41d8ad9f519d38a97f768f76d9845afd7b2a6d492e81e1cee6dd  hong2.mp3
+e9f1f4a40dafcce39afa997a46aad64a74411fa2073bab24fd384432eb604cab  hou4.mp3
+5827a1540bbab45b960e422d2eb5a70792524fbea3fe2d0a56c53a065fd060d0  jiang1jun1.mp3
+86accba581b54fd815ecd8fb5fc29104a735356eb0bdaefb70932fae06037817  jiang4.mp3
+3a89ed57eedd279cfd70b4f547263a57b7b50a95222ba5b9c2e43925adae4e93  jin4.mp3
+6d268988039dc0a750c5c0ce45aea24d8ca72bac686d11244fdcc52bf9be4a4d  jiu3.mp3
+d3ec2ba42129c3517421f24f2249d9ea03c3b4ccd916d2abdbd1987b1754cf9b  ju1.mp3
+236ec11b39541ac86c76ef247339347869c37b6c3aeec118d08a56000d236c24  liu4.mp3
+539c25d7e31d34bac5fa60f6c4f7dac154eace3539f825ccb01ba156246920b7  ma3.mp3
+eff410e41cf384e28899a3da68bcbe6e5038511749bbe5f9fdbaa604b35059f9  mei2.mp3
+55df04cebd810b2d3b48f42fc2a34681ceaf4498887a201785b644c3f030013c  pao4.mp3
+49d69534a839d43859082b9871543678e8c31aa820b9bbf4d81b85cdbd7d8254  ping2.mp3
+f482e93b2ae6d8e0aab988e3452dc6b2d3f9a1c7effa36dc9008b55b3ec5f31c  qi1.mp3
+e0219a3823fac4a51cde18471caf40abcb5a1788f32fd8c9c2f97d903e9163bc  qi2.mp3
+62218a3c3e7abb7c1da4de74e2669f5d8c10b96b88e3b7a7ac3a6db2e21f3183  qian2.mp3
+bc21d5997ab23537f0518f7adf1a8584a7a9245c62b0db04b1d1148ed8f51204  qing3.mp3
+4b07f9e34f9c11eb1b9e8bb9d2fb1263b60dc0f3a7bdf9db98b4fd8ddb71dc81  san1.mp3
+2c95e2ad370d7511071dc1d0ae122538d771105984749e2a5708fa337f8cddf0  sheng4.mp3
+7f999dec9768b2a9a064e8c052dfe53f3d5fab0a9b9a1e63f68525f7c7aca485  shi4.mp3
+6849c44007ba3e19c40c7e0f4607a7d3350213dc3fb69fa16e414d791ecd9ca5  shuai4.mp3
+0a64baf4b59b31050e1a904389b0ab423a8ed66d43138624a81d84616a4b8b14  shuo1.mp3
+39833d6223a250f7a2a50758f7e144d9fd187013518ad893fa83dedb9e2c2f2b  si4.mp3
+350e436f5c3193f0775c4975abe5f4105930c1c1dc4e4647c35ef2b1870ba589  ting1qing1.mp3
+327bc8ef33ea0666fb642356730adad5d774bc1999b2c016810af093128a408b  tui4.mp3
+501284a4e97126197ffca082f5797447ff573df316beac28c06e421ef3853afd  wu2xiao4.mp3
+4c3ed1caf473bb7a5390e92a318b80fad75f2b3c73050b20fd1874faf244de73  wu3.mp3
+2f7ab6d9af8aded7fc192bab573b7554303a70ebb8852b38c3321eccad292630  xiang4.mp3
+59e151e408fb6b1805a95c6b6006f8ce2e0d6fd15e3d15a8139ee765d223fc1a  xing2.mp3
+6d8b3baff7ac45314271d76eb0a5f9b39e34245fc69fdd93ca1a7d6cb9475298  yi1.mp3
+bc3ec831228be6f2bc1256c4b26f9a34a602f0f3706c7e850097ea9c74fb008d  zhong1.mp3
+6539dab6aaeb009e9779f7c3539e424b0a5a9d4442faa867e06e940ac2cecbf1  zou3.mp3
+1162affc23d3d5b7909dd7375029c5ddcf1e89720023107bfcbdeb19862b04e5  zu2.mp3

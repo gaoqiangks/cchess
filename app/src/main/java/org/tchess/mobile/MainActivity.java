@@ -33,6 +33,9 @@ public final class MainActivity extends Activity {
   DocumentActions files;
   Menus menus;
   BoardView board;
+  BlindVoice voice;
+  BlindScreen blindScreen;
+  boolean blindManual;
   private LinearLayout root, body, boardArea, detail, header, editorArea;
   private FrameLayout panel;
   private TextView status, summary;
@@ -115,7 +118,9 @@ public final class MainActivity extends Activity {
     super.onCreate(state);
     ui = new Ui(this);
     prefs = new Preferences(this);
+    voice = new BlindVoice(this);
     blind = state != null && state.getBoolean("blind");
+    blindManual = blind && state.getBoolean("blindManual");
     analysis = Boolean.TRUE.equals(getLastNonConfigurationInstance());
     tab = Math.max(0, Math.min(3, prefs.number("panelTab", 1)));
     compact = prefs.flag("compactPanel", false);
@@ -184,66 +189,7 @@ public final class MainActivity extends Activity {
         || prefs.flag("tile", false) && cfg.screenWidthDp >= 580;
   }
 
-  void makeLayout() {
-    int theme = prefs.number("theme", 0);
-    Ui.theme(theme);
-    setTheme(
-        theme == 3
-            ? android.R.style.Theme_Material_NoActionBar
-            : android.R.style.Theme_Material_Light_NoActionBar);
-    landscape = landscape();
-    root = ui.col();
-    root.setBackgroundColor(Ui.PAPER);
-    status = null;
-    statusRow = null;
-    summary = null;
-    panel = null;
-    panelTabs = null;
-    extraTools = null;
-    redBalance = null;
-    hintControl = null;
-    getWindow().setStatusBarColor(Ui.PAPER);
-    getWindow().setNavigationBarColor(Ui.PAPER);
-    getWindow()
-        .getDecorView()
-        .setSystemUiVisibility(
-            theme == 3
-                ? 0
-                : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-    if (Build.VERSION.SDK_INT >= 30) {
-      getWindow().setDecorFitsSystemWindows(false);
-      root.setOnApplyWindowInsetsListener(
-          (v, in) -> {
-            android.graphics.Insets s =
-                in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            int top = s.top;
-            // On Android 11 the visible status bar can extend below the reported top inset.
-            if (Build.VERSION.SDK_INT == 30 && in.isVisible(WindowInsets.Type.statusBars())
-                && !isInMultiWindowMode() && !isInPictureInPictureMode()
-                && getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT) {
-              int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
-              if (id != 0) top = Math.max(top, getResources().getDimensionPixelSize(id));
-            }
-            v.setPadding(s.left, top, s.right, s.bottom);
-            return in;
-          });
-    }
-    setContentView(root);
-    root.post(root::requestApplyInsets);
-    header = ui.bar(root, editing ? 48 : 52);
-    renderHeader();
-    ui.line(root);
-    body = landscape ? ui.row() : ui.col();
-    root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
-    boardArea = ui.col();
-    detail = ui.col();
-    if (landscape) {
-      body.addView(boardArea, new LinearLayout.LayoutParams(0, -1, 1.08f));
-      body.addView(detail, new LinearLayout.LayoutParams(0, -1, 1));
-    } else {
-      body.addView(boardArea, new LinearLayout.LayoutParams(-1, ui.d(350)));
-      body.addView(detail, new LinearLayout.LayoutParams(-1, 0, 1));
-    }
+  private void createBoard() {
     board =
         new BoardView(
             this,
@@ -299,6 +245,79 @@ public final class MainActivity extends Activity {
               return true;
           }
         });
+  }
+
+  void makeLayout() {
+    int theme = prefs.number("theme", 0);
+    Ui.theme(theme);
+    setTheme(
+        theme == 3
+            ? android.R.style.Theme_Material_NoActionBar
+            : android.R.style.Theme_Material_Light_NoActionBar);
+    landscape = landscape();
+    root = ui.col();
+    root.setBackgroundColor(Ui.PAPER);
+    status = null;
+    statusRow = null;
+    summary = null;
+    panel = null;
+    panelTabs = null;
+    extraTools = null;
+    redBalance = null;
+    hintControl = null;
+    getWindow().setStatusBarColor(Ui.PAPER);
+    getWindow().setNavigationBarColor(Ui.PAPER);
+    getWindow()
+        .getDecorView()
+        .setSystemUiVisibility(
+            theme == 3
+                ? 0
+                : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    if (Build.VERSION.SDK_INT >= 30) {
+      getWindow().setDecorFitsSystemWindows(false);
+      root.setOnApplyWindowInsetsListener(
+          (v, in) -> {
+            android.graphics.Insets s =
+                in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            int top = s.top;
+            // On Android 11 the visible status bar can extend below the reported top inset.
+            if (Build.VERSION.SDK_INT == 30 && in.isVisible(WindowInsets.Type.statusBars())
+                && !isInMultiWindowMode() && !isInPictureInPictureMode()
+                && getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT) {
+              int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+              if (id != 0) top = Math.max(top, getResources().getDimensionPixelSize(id));
+            }
+            v.setPadding(s.left, top, s.right, s.bottom);
+            return in;
+          });
+    }
+    setContentView(root);
+    root.post(root::requestApplyInsets);
+    createBoard();
+    blindScreen = null;
+    if (blind && !editing) {
+      header = body = detail = boardArea = editorArea = null;
+      previousControl = nextControl = playControl = expandControl = null;
+      redControl = blackControl = analysisControl = null;
+      drawBoard();
+      blindScreen = new BlindScreen(this, root, landscape);
+      blindScreen.refresh();
+      return;
+    }
+    header = ui.bar(root, editing ? 48 : 52);
+    renderHeader();
+    ui.line(root);
+    body = landscape ? ui.row() : ui.col();
+    root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
+    boardArea = ui.col();
+    detail = ui.col();
+    if (landscape) {
+      body.addView(boardArea, new LinearLayout.LayoutParams(0, -1, 1.08f));
+      body.addView(detail, new LinearLayout.LayoutParams(0, -1, 1));
+    } else {
+      body.addView(boardArea, new LinearLayout.LayoutParams(-1, ui.d(350)));
+      body.addView(detail, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
     boardArea.addView(board, new LinearLayout.LayoutParams(-1, 0, 1));
     if (!landscape) {
       final LinearLayout area = boardArea;
@@ -543,6 +562,10 @@ public final class MainActivity extends Activity {
   }
 
   private void showPipBoard() {
+    if (blindScreen != null) {
+      voice.pause();
+      return;
+    }
     for (int i = 0; i < root.getChildCount(); i++)
       if (root.getChildAt(i) != body) root.getChildAt(i).setVisibility(View.GONE);
     detail.setVisibility(View.GONE);
@@ -566,21 +589,43 @@ public final class MainActivity extends Activity {
   }
 
   void toggleBlind() {
+    if (blind) voice.leave();
+    else if (analysis || playing || scoring || once || mode == Mode.BOTH_ENGINE) {
+      if (scoring) game.seek(scoreOrigin);
+      analysis = false;
+      pausePlay();
+    }
     blind = !blind;
+    blindManual = false;
     selected = -1;
-    drawBoard();
-    updateStatus();
-    drawPanel();
+    makeLayout();
+    refreshSearch();
+    if (blind) voice.announce(true);
+  }
+
+  void toggleBlindManual() {
+    voice.pause();
+    blindManual = !blindManual;
+    selected = -1;
+    makeLayout();
+  }
+
+  boolean voiceTurn() {
+    return blind && !blindManual && foreground && !editing && !closed
+        && canTouch() && game.pos().hasMove();
   }
 
   private void updateStatus() {
+    if (blindScreen != null) {
+      blindScreen.refresh();
+      return;
+    }
     if (editing || status == null) return;
     statusRow.setVisibility(
-        blind || prefs.flag("status", true) && !(analysis && tab == 1) ? View.VISIBLE : View.GONE);
+        prefs.flag("status", true) && !(analysis && tab == 1) ? View.VISIBLE : View.GONE);
     String turn = game.pos().red ? "红方" : "黑方";
     status.setText(
-        (blind ? "盲棋 · " : "")
-            + (parentGame == null ? "" : "推演 · ")
+        (parentGame == null ? "" : "推演 · ")
             + turn
             + (game.pos().checked() ? "应将" : "行棋")
             + (thinking ? "  ·  计算中" : paused && !analysis ? "  ·  已暂停" : ""));
@@ -592,11 +637,7 @@ public final class MainActivity extends Activity {
       s = TextUtils.concat("深度 " + info.depth + "   ", liveScore(info));
     summary.setSingleLine(true);
     summary.setMaxWidth(ui.d(205));
-    if (blind && game.ply() > 0 && (message.isEmpty() || thinking))
-      s = "上一着  " + game.node().getCnMove();
-    summary.setAccessibilityLiveRegion(
-        blind ? View.ACCESSIBILITY_LIVE_REGION_POLITE : View.ACCESSIBILITY_LIVE_REGION_NONE);
-    summary.setText(blind || prefs.flag("status", true) ? s : "");
+    summary.setText(prefs.flag("status", true) ? s : "");
     redControl.mark(mode == Mode.HUMAN_BLACK || mode == Mode.BOTH_ENGINE);
     blackControl.mark(mode == Mode.HUMAN_RED || mode == Mode.BOTH_ENGINE);
     analysisControl.mark(analysis);
@@ -646,8 +687,7 @@ public final class MainActivity extends Activity {
         analysisView = new AnalysisPanel(this);
         panel.addView(analysisView);
       }
-      // Only an explicit analysis request should show engine lines during blind play.
-      analysisView.display(blind && !analysis ? Collections.emptyMap() : lines, compact, message);
+      analysisView.display(lines, compact, message);
       return;
     }
     panel.removeAllViews();
@@ -883,6 +923,7 @@ public final class MainActivity extends Activity {
       if (selected < 0) {
         selected = square;
         drawBoard();
+        updateStatus();
       } else blindMove(selected, square);
       return;
     }
@@ -903,6 +944,7 @@ public final class MainActivity extends Activity {
       if (result == Position.MoveStatus.ILLEGAL) notice("走法无效，请重新选点");
     }
     drawBoard();
+    updateStatus();
   }
 
   Position.MoveStatus humanMove(String m) {
@@ -926,8 +968,9 @@ public final class MainActivity extends Activity {
     excluded.clear();
     lastSuggestion = "";
     sessionDirty();
-    playSound(game.pos().checked() ? "check" : capture ? "capture" : "move");
+    if (!blind) playSound(game.pos().checked() ? "check" : capture ? "capture" : "move");
     refreshSearch();
+    if (blind) voice.announce(false);
   }
 
   private void playSound(String name) {
@@ -949,6 +992,7 @@ public final class MainActivity extends Activity {
   }
 
   void browse(int ply) {
+    if (blind) voice.pause();
     pausePlay();
     game.seek(ply);
     selected = -1;
@@ -956,9 +1000,11 @@ public final class MainActivity extends Activity {
     lastSuggestion = "";
     persistSoon();
     refreshSearch();
+    if (blind) voice.announce(true);
   }
 
   void pickMode(Mode m) {
+    if (blind) voice.pause();
     if (m != Mode.BOTH_HUMAN && !requireEngine()) return;
     pausePlay();
     mode = m;
@@ -1010,6 +1056,8 @@ public final class MainActivity extends Activity {
 
   void refreshSearch() {
     invalidateSearch();
+    // Without a human turn, two fast engines could outrun the spoken move queue.
+    if (blind && mode == Mode.BOTH_ENGINE) paused = true;
     analysisRetryMs = 1000;
     lines.clear();
     candidates = new Books.Result();
@@ -1034,7 +1082,7 @@ public final class MainActivity extends Activity {
     }
     boolean bookPlay =
         automated && !scoring && !analysis && excluded.isEmpty() && prefs.flag("bookMoves", true);
-    if (foreground && (bookPlay || tab == 2) && hasBooks()) {
+    if (foreground && (bookPlay || !blind && tab == 2) && hasBooks()) {
       queryBooks(token, bookPlay, search);
     } else if (search) startSearch(token);
   }
@@ -1219,7 +1267,7 @@ public final class MainActivity extends Activity {
     }
     pausePlay();
     message = (game.pos().red ? "黑" : "红") + "胜 · " + (game.pos().checked() ? "将死" : "困毙");
-    playSound("win");
+    if (!blind) playSound("win");
     updateStatus();
     drawPanel();
   }
@@ -1372,6 +1420,7 @@ public final class MainActivity extends Activity {
 
   private void replace(Game next, String name, String uri, Mode nextMode) {
     if (records.auto(session.id)) persist();
+    if (blind) voice.pause();
     pausePlay();
     parentGame = null;
     game = next;
@@ -1388,6 +1437,7 @@ public final class MainActivity extends Activity {
     makeLayout();
     persistSoon();
     refreshSearch();
+    if (blind) voice.announce(true);
   }
 
   void study() {
@@ -1451,6 +1501,7 @@ public final class MainActivity extends Activity {
   }
 
   void enterEditor(char[][] b, boolean red, BitSet review, Boolean imageFlipped, boolean partial) {
+    if (blind) voice.pause();
     partialPhoto = partial;
     pausePlay();
     reviewSquares = review;
@@ -1777,6 +1828,25 @@ public final class MainActivity extends Activity {
   }
 
   @Override
+  public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+    super.onRequestPermissionsResult(request, permissions, results);
+    if (request == BlindVoice.REQUEST)
+      voice.permission(results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
+  }
+
+  @Override
+  public void onWindowFocusChanged(boolean focus) {
+    super.onWindowFocusChanged(focus);
+    if (blind && !focus) voice.focusLost();
+  }
+
+  @Override
+  protected void onPause() {
+    if (blind) voice.focusLost();
+    super.onPause();
+  }
+
+  @Override
   protected void onStart() {
     super.onStart();
     foreground = true;
@@ -1785,11 +1855,13 @@ public final class MainActivity extends Activity {
       updateStatus();
       drawPanel();
     } else refreshSearch();
+    if (blind) voice.announce(true);
   }
 
   @Override
   protected void onStop() {
     foreground = false;
+    if (blind) voice.leave();
     playing = false;
     boolean transientSearch = once || scoring;
     if (scoring) {
@@ -1817,6 +1889,7 @@ public final class MainActivity extends Activity {
     super.onSaveInstanceState(b);
     files.state(b);
     b.putBoolean("blind", blind);
+    b.putBoolean("blindManual", blindManual);
     if (editing) {
       b.putString("draft", new Position(draft, draftRed).fen());
       if (imageViewFlipped != null) b.putBoolean("imageViewFlipped", imageViewFlipped);
@@ -1832,6 +1905,8 @@ public final class MainActivity extends Activity {
   @Override
   public void onBackPressed() {
     if (editing) cancelEditor();
+    else if (blind && blindManual) toggleBlindManual();
+    else if (blind) toggleBlind();
     else if (expanded) showExtraTools(false);
     else if (parentGame != null) exitStudy();
     else {
@@ -1843,6 +1918,7 @@ public final class MainActivity extends Activity {
   @Override
   protected void onDestroy() {
     closed = true;
+    voice.close();
     main.removeCallbacksAndMessages(null);
     engine.close();
     bookWorker.shutdownNow();

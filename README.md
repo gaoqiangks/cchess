@@ -31,7 +31,9 @@
 ## 在手机上使用
 
 - **下棋。** 默认你执红，可以点选或拖动走棋。如果这步会让己方将帅受攻，应用会提示「不能送将」，你可以重新选落点。点顶部「新局」直接回到标准开局，沿用当前红黑方设置。「红方」「黑方」分别切换该方是否由引擎托管，长按任一方可打开对弈选项。底部「上一步」「下一步」可逐着浏览，长按分别悔棋和选分支。点顶部「翻转」可切换棋盘视角。
-- **盲棋。** 点「菜单 → 盲棋」隐藏双方棋子、上一步标记、可走位置和箭头。依次点起点和落点，或直接拖动走棋。再点起点可取消选择。棋盘下方会显示上一着的中文记谱。摆子和核对识图结果时临时显示棋子。点「菜单 → 退出盲棋」可在原局面继续明棋。
+- **语音盲棋。** 点「菜单 → 盲棋」打开独立页面。进入时会播报当前行棋方或上一着，之后按顺序播报双方走法。点「重播」可再听一次。「上一步」「下一步」会回到对应棋步并播报。点左上角「退出」即可在原局面继续明棋。
+- **语音走棋。** 轮到你时点麦克风，首次使用需允许录音。看到「正在听招」后，用普通话一次说一招，例如「炮二平五」「马八进七」或「前车平六」。识别结果只对应一招合法走法时才会落子。打开「连续听招」后，轮到你时会在播报结束后自动开始听招。如果约一分钟内没有说话，连续听招会自动关闭。切到后台或离开语音页也会停止听招。语音在手机上离线处理，应用不保存或上传录音。
+- **手动盲棋。** 不给麦克风权限也能听报招。点「手动走棋」可在空棋盘依次点起点和落点，或直接拖动。点「语音模式」回到报招页。底部可切换执红、执黑或双方手动，也可以开始新局。
 - **棋盘下方的面板。** 左侧可切换「分析」「开局库」「导航」「优势图」。在右侧上下滑动可浏览分析线路、库招或棋步，棋盘、左侧按钮和底栏保持固定。底栏从左到右为「更多、上一步、下一步、摆子、存谱、换先、识图」。展开「更多」后，可跳到首局或末局、播放、打开棋谱、悔棋、导入或复制 FEN，也可切换标准与精简模式。
 - **相册识图。** 点底部「识图」，系统照片选择器每次从「全部照片」开始，最近拍摄的排在前面。选中一张棋局图片即可识别，也可从相册把图片分享到「cchess」。只提供旧式相册的手机沿用系统相册的默认首页。编辑局面时按原图显示红黑朝向，点「完成」沿用编辑页的视角，也可以先点「反转」。行棋方在编辑页单独设置。应用会在原图上分区放大棋子，用同一副棋子的字形复核容易混淆的马、车和炮。长截图里的小棋盘会分段查找。遇到彩色箭头会另读一张减弱箭线的副本，遇到视频按钮会核对周围的棋子、图标和计数。如果半透明浮层使两个九宫都读出了黑将，应用会用棋面上可见的红色笔画复核红帅。橙框标出需要核对的格子。棋子被完全盖住时，可依据棋谱手动补回。
 - **摆子和浏览。** 点「摆子」后，点选棋盘上的棋子，再点目标位置即可移动并覆盖。点选棋子栏里的棋子可以摆放一枚，双击棋盘上的棋子可以移除。底栏从左到右为「初始、清空、撤销、反转、工具」。「初始」恢复标准开局并设为红先，「反转」切换视角。点「完成」会校验棋子数量、落点、将帅照面和行棋方，局面有误时会在编辑页提示原因。点「更多」可导入或复制 FEN。点「菜单 → 图片工具」可从剪贴板识图、复制局面图片或导出 PNG。分屏时可以把图片拖到棋盘。
@@ -52,6 +54,7 @@
 使用 JDK 21，Android SDK Platform 37.0 和 Build Tools 36.0.0。工程使用 Gradle Wrapper 9.7.0、Android Gradle Plugin 9.2.1、ONNX Runtime Android 1.24.3、Android apksig 9.2.1。首次解析 Gradle 依赖需要网络。构建普通 APK 不需要重新训练模型或编译引擎。
 
 ```powershell
+python tools/install_voice_model.py
 .\gradlew.bat :app:assembleDebug
 python tools/install_rakuxq_photo_models.py
 .\gradlew.bat :app:assembleRelease :app:lintRelease
@@ -59,7 +62,9 @@ python tools/install_rakuxq_photo_models.py
 
 Linux 或 macOS 可使用 `./gradlew`。调试包在 `app/build/outputs/apk/debug/`。发布任务生成未签名的 APK，可以用自己的 Android 发布密钥和 `apksigner` 签名。GitHub Releases 提供已签名的安装包。
 
-构建发布包前，先运行模型安装脚本。脚本从固定的上游版本下载 RakuXQ 实拍补识别所需的两份 ONNX 权重，并核对 SHA-256。发布构建会再次核对两份权重并把它们打包进 APK。已下载的权重也可以通过 `--from-dir` 指定目录导入。装好后可直接离线识图。
+构建调试包或发布包前，运行一次 `python tools/install_voice_model.py` 下载和校验中文离线模型。已有压缩包时可以传入 `--from-file 文件路径`。Gradle 构建会再次校验 SHA-256。手机首次开启语音输入时，模型会解压到应用私有目录，需约 65 MiB 可用空间。
+
+构建发布包前，另需运行实拍识别模型安装脚本。脚本从固定的上游版本下载 RakuXQ 实拍补识别所需的两份 ONNX 权重，并核对 SHA-256。发布构建会再次核对两份权重并把它们打包进 APK。已下载的权重也可以通过 `--from-dir` 指定目录导入。装好后可直接离线识图。
 
 | 路径 | 内容 |
 | --- | --- |
@@ -82,11 +87,12 @@ Linux 或 macOS 可使用 `./gradlew`。调试包在 `app/build/outputs/apk/debu
 在专用模拟器上安装调试版和测试包，再按前面的步骤把官方棋力权重导入调试版，然后运行回归测试。若有多个设备，可在安装和测试命令中使用 `adb -s 设备名`。
 
 ```powershell
+python tools/install_voice_model.py
 .\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 # 此时打开调试版，导入皮卡鱼官方权重，供下面的引擎用例使用。
-adb shell am instrument -w -e class org.tchess.mobile.PortTests,org.tchess.mobile.MobileWorkflowTests,org.tchess.mobile.InsetDiagramTest,org.tchess.mobile.RotatedPiecesTest,org.tchess.mobile.PrintedDiagramsTest,org.tchess.mobile.DiagramGlyphsTest org.tchess.mobile.test/android.test.InstrumentationTestRunner
+adb shell am instrument -w -e class org.tchess.mobile.VoiceAudioTests,org.tchess.mobile.PortTests,org.tchess.mobile.MobileWorkflowTests,org.tchess.mobile.InsetDiagramTest,org.tchess.mobile.RotatedPiecesTest,org.tchess.mobile.PrintedDiagramsTest,org.tchess.mobile.DiagramGlyphsTest org.tchess.mobile.test/android.test.InstrumentationTestRunner
 ```
 
 0.2.18 改进了实拍棋盘定位和漏子复核。0.2.17 原来出错的 35 张实拍中，有 34 张整盘正确且可直接导入，余下 1 张的 12 个遮挡格留作待核。另留的 86 张棋局中，整盘正确且可导入的数量从 57 张升至 84 张。
@@ -128,6 +134,8 @@ adb shell am instrument -w -e class org.tchess.mobile.PortTests,org.tchess.mobil
 - 签名发布 APK 在两个模拟器上均单独安装、冷启动，实走「炮二平五」获得引擎应着，退出后重新打开可以恢复同一棋步。实体手机的识图速度、耗电和各厂商系统文件选择器尚待实机验证。
 
 ## 来源与许可
+
+- 盲棋使用 Vosk Android 0.3.75 和小型中文模型 0.22 进行离线语音识别，报招使用 cedict-tts 的 CC0 普通话录音片段。[识别模型和依赖许可](app/src/main/assets/licenses/VoiceRecognition-NOTICE.txt) · [报招录音来源](app/src/main/assets/licenses/MoveSpeaker-NOTICE.txt)
 
 - 实拍补识别移植自 RakuXQ 的本地 ONNX 流程。APK 内两份预训练模型由 Chinese Chess Recognition 发布，固定版本上游标注为 MIT。[RakuXQ 源码](https://github.com/rakulgt/rakuxq/tree/33d7117db1db9d66506cc500f0c0a1a713908198) · [代码许可](app/src/main/assets/licenses/RakuXQ-MIT.txt) · [模型来源与许可](app/src/main/assets/licenses/RakuXQ-Models-NOTICE.txt) · [模型校验值](tools/rakuxq_photo_models.json)
 

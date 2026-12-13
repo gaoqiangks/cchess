@@ -115,6 +115,57 @@ public class PortTests extends InstrumentationTestCase {
     assertFalse(Position.parse(p.after("b0c2").fen()).red);
   }
 
+  public void testSpokenMoveMatchesRedAndBlackNotation() {
+    Position red = Position.parse(Position.START);
+    assertEquals("h2e2", SpokenMove.match(red, Arrays.asList("紅方，走砲２平5。", "泡二瓶五", "炮二平五")));
+    assertEquals("h0g2", SpokenMove.match(red, Collections.singletonList("馬二進三")));
+    assertEquals("f0e1", SpokenMove.match(red, Collections.singletonList("士四进五")));
+    assertEquals("c0e2", SpokenMove.match(red, Collections.singletonList("象七进五")));
+    assertEquals("i0i1", SpokenMove.match(red, Collections.singletonList("居一进一")));
+    assertEquals("g3g4", SpokenMove.match(red, Collections.singletonList("兵三近一")));
+    assertEquals(Position.START, red.fen());
+
+    Position black = red.after("h2e2");
+    assertEquals("h9g7", SpokenMove.match(black, Arrays.asList("黑方 马8进7", "码八近七")));
+    assertEquals("g6g5", SpokenMove.match(black, Collections.singletonList("卒７进１")));
+    assertEquals("e9e8", SpokenMove.match(black, Collections.singletonList("黑將五進一")));
+    assertEquals("h7e7", SpokenMove.match(black, Collections.singletonList("炮八平五")));
+  }
+
+  public void testSpokenMoveRequiresOneLegalMove() {
+    Position red = Position.parse(Position.START);
+    assertNull(SpokenMove.match(red, Collections.emptyList()));
+    assertNull(SpokenMove.match(red, Arrays.asList("炮二平五", "炮八平五")));
+    assertNull(SpokenMove.match(red, Arrays.asList("黑方炮二平五", "炮二平五")));
+    for (String raw : new String[] {
+      "不要炮二平五", "炮二平五？", "炮二平五，马八进七", "马进三", "二平五", "２５２５",
+      "黑方马二进三", "卒三进一", "将五进一", "炮二平八", "兵三退一", "上一手"
+    }) assertNull(raw, SpokenMove.match(red, Collections.singletonList(raw)));
+    Position pinned = Position.parse("4k4/9/9/9/4R4/9/9/9/9/4K4 w");
+    assertNull(SpokenMove.match(pinned, Collections.singletonList("车五平六")));
+    Position horses = Position.parse("3k5/9/9/9/9/1N7/9/9/9/1N2K4 w");
+    assertEquals("b4c6", SpokenMove.match(horses, Collections.singletonList("前马进七")));
+    assertEquals("b0c2", SpokenMove.match(horses, Collections.singletonList("後馬進7")));
+    assertNull(SpokenMove.match(horses, Collections.singletonList("马八进七")));
+  }
+
+  public void testSpokenMoveReadbackRoundTrip() {
+    assertEquals("居九进一", SpokenMove.say("車９進1"));
+    assertEquals("后居平六", SpokenMove.say("後车平６"));
+    assertEquals("将五进一", SpokenMove.say("將５进１"));
+    assertEquals("卒三进一", SpokenMove.say("卒3进1"));
+    Position start = Position.parse(Position.START);
+    for (Position p : new Position[] {start, start.after("h2e2")}) {
+      for (int from = 0; from < 90; from++) {
+        for (int to : p.targets(from)) {
+          String move = Position.move(from, to);
+          String words = SpokenMove.say(p.notation(move));
+          assertEquals(words, move, SpokenMove.match(p, Collections.singletonList(words)));
+        }
+      }
+    }
+  }
+
   public void testSelfCheckLegality() {
     Position checked = Position.parse("3k5/9/9/9/4r4/9/9/9/9/R3K4 w");
     String original = checked.fen();

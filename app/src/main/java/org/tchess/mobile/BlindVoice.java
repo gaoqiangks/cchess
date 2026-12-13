@@ -1,0 +1,267 @@
+package org.tchess.mobile;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.content.pm.PackageManager;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import java.io.IOException;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** One foreground turn at a time. Playback and microphone capture never run concurrently. */
+final class BlindVoice {
+  static final int REQUEST = 317;
+  private static final int RATE = 16000;
+  private final MainActivity a;
+  private final Handler main = new Handler(Looper.getMainLooper());
+  private final ExecutorService audio = Executors.newSingleThreadExecutor();
+  private final OfflineMoveRecognizer recognizer;
+  private volatile int inputTicket, speechTicket;
+  private int pending, misses;
+  private long quietUntil;
+  private boolean requesting, requestedContinuous;
+  boolean continuous, preparing, listening;
+  String feedback = "";
+
+  BlindVoice(MainActivity activity) {
+    a = activity;
+    recognizer = new OfflineMoveRecognizer(a.getApplicationContext());
+  }
+
+  private boolean active() {
+    return a.blind && a.foreground && !a.closed && !a.editing && !a.isFinishing();
+  }
+
+  private void update() {
+    if (active() && a.blindScreen != null) a.blindScreen.refresh();
+  }
+
+  boolean speaking() {
+    return pending > 0;
+  }
+
+  void microphone() {
+    if (listening || preparing) {
+      pause();
+    } else if (!a.voiceTurn()) {
+      feedback = "请等到己方行棋";
+      update();
+    } else authorize(false);
+  }
+
+  void toggleContinuous() {
+    if (continuous) {
+      continuous = false;
+      cancelInput();
+      feedback = "";
+      update();
+    } else authorize(true);
+  }
+
+  private void authorize(boolean repeat) {
+    if (requesting || !active()) return;
+    if (a.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+      requesting = true;
+      requestedContinuous = repeat;
+      a.requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQUEST);
+    } else begin(repeat);
+  }
+
+  void permission(boolean granted) {
+    if (!requesting) return;
+    requesting = false;
+    if (!active()) return;
+    if (granted) begin(requestedContinuous);
+    else {
+      feedback = "请在应用权限中允许使用麦克风";
+      update();
+    }
+  }
+
+  private void begin(boolean repeat) {
+    if (!active() || a.blindManual) return;
+    feedback = "";
+    misses = 0;
+    continuous = repeat;
+    if (repeat && (preparing || listening)) cancelInput();
+    if (!repeat) interruptSpeech();
+    if (pending == 0 && a.voiceTurn() && !preparing && !listening) listen();
+    update();
+  }
+
+  private void cancelInput() {
+    inputTicket++;
+    preparing = listening = false;
+    if (a.blindScreen != null) a.blindScreen.level(0);
+  }
+
+  private void interruptSpeech() {
+    speechTicket++;
+    pending = 0;
+  }
+
+  void pause() {
+    continuous = false;
+    feedback = "";
+    requesting = false;
+    cancelInput();
+    interruptSpeech();
+    update();
+  }
+
+  void focusLost() {
+    if (!requesting && (preparing || listening || continuous)) pause();
+  }
+
+  void leave() {
+    pause();
+    audio.execute(recognizer::close);
+  }
+
+  void close() {
+    leave();
+    audio.shutdown();
+  }
+
+  void announce(boolean replace) {
+    if (!active()) return;
+    feedback = "";
+    misses = 0;
+    Position p = a.game.pos();
+    boolean ended = !p.hasMove();
+    String text = a.game.ply() == 0
+        ? (p.red ? "红方行棋" : "黑方行棋")
+        : (p.red ? "黑方" : "红方") + SpokenMove.say(a.game.node().getCnMove());
+    if (ended) {
+      continuous = false;
+      text += p.red ? "黑方胜" : "红方胜";
+    } else if (p.checked()) text += "将军";
+    speak(text, replace);
+  }
+
+  private void speak(String phrase, boolean replace) {
+    cancelInput();
+    if (replace) interruptSpeech();
+    final int session = speechTicket;
+    pending++;
+    update();
+    audio.execute(() -> {
+      if (session != speechTicket) return;
+      // Separate back-to-back moves, including an immediate engine or book reply.
+      long gap = quietUntil - SystemClock.elapsedRealtime();
+      if (gap > 0) SystemClock.sleep(gap);
+      boolean ok = true;
+      try {
+        MoveSpeaker.play(a.getApplicationContext(), phrase, () -> session != speechTicket);
+      } catch (IOException | RuntimeException ex) {
+        ok = false;
+      }
+      quietUntil = SystemClock.elapsedRealtime() + 280;
+      boolean played = ok;
+      main.post(() -> {
+        if (session != speechTicket || !active()) return;
+        pending--;
+        if (!played) feedback = "播报失败，请检查音频输出";
+        if (pending == 0 && continuous && a.voiceTurn()) listen();
+        update();
+      });
+    });
+  }
+
+  private void listen() {
+    final int ticket = ++inputTicket;
+    final boolean handsFree = continuous;
+    final Game game = a.game;
+    final Position position = game.pos();
+    preparing = true;
+    update();
+    audio.execute(() -> {
+      try {
+        if (ticket != inputTicket) return;
+        recognizer.prepare(handsFree);
+        long rest = quietUntil - SystemClock.elapsedRealtime();
+        if (rest > 0) SystemClock.sleep(rest);
+        if (ticket != inputTicket) return;
+        List<String> words = record(ticket, handsFree ? 64 : 8);
+        main.post(() -> {
+          if (ticket != inputTicket || !active()) return;
+          cancelInput();
+          if (game != a.game || position != a.game.pos() || !a.voiceTurn() || !a.hasWindowFocus()) {
+            pause();
+            return;
+          }
+          submit(words);
+        });
+      } catch (IOException | RuntimeException | LinkageError ex) {
+        main.post(() -> {
+          if (ticket != inputTicket || !active()) return;
+          boolean wasListening = listening;
+          pause();
+          feedback = ex instanceof SecurityException ? "请允许使用麦克风"
+              : wasListening ? "麦克风不可用，请重试" : "语音启动失败，请检查麦克风和存储空间";
+          update();
+        });
+      }
+    });
+  }
+
+  @SuppressLint("MissingPermission") // Only entered from a granted foreground microphone request.
+  private List<String> record(int ticket, int timeoutSeconds) throws IOException {
+    int channel = AudioFormat.CHANNEL_IN_MONO, encoding = AudioFormat.ENCODING_PCM_16BIT;
+    int min = AudioRecord.getMinBufferSize(RATE, channel, encoding);
+    if (min <= 0) throw new IOException("不支持录音");
+    AudioRecord mic = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,
+        RATE, channel, encoding, Math.max(min, RATE * 2));
+    try {
+      if (ticket != inputTicket) return Collections.emptyList();
+      mic.startRecording();
+      if (mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING)
+        throw new IOException("麦克风不可用");
+      main.post(() -> {
+        if (ticket != inputTicket) return;
+        preparing = false;
+        listening = true;
+        if (a.blindScreen != null) a.blindScreen.ready();
+        feedback = "";
+        update();
+      });
+      short[] samples = new short[1280];
+      long end = SystemClock.elapsedRealtime() + timeoutSeconds * 1000L;
+      for (int total = 0; ticket == inputTicket && total < RATE * timeoutSeconds && SystemClock.elapsedRealtime() < end;) {
+        int count = mic.read(samples, 0, samples.length);
+        if (count <= 0) throw new IOException("录音中断");
+        total += count;
+        int peak = 0;
+        for (int i = 0; i < count; i++) peak = Math.max(peak, Math.abs((int) samples[i]));
+        float level = Math.min(1f, peak / 7200f);
+        main.post(() -> {
+          if (ticket == inputTicket && a.blindScreen != null) a.blindScreen.level(level);
+        });
+        if (recognizer.accept(samples, count)) break;
+      }
+    } finally {
+      mic.release();
+    }
+    return ticket == inputTicket ? recognizer.finish() : Collections.emptyList();
+  }
+
+  void submit(List<String> words) {
+    if (!active() || !a.voiceTurn() || a.blindManual) return;
+    String move = SpokenMove.match(a.game.pos(), words);
+    if (move != null) {
+      a.humanMove(move);
+      return;
+    }
+    boolean empty = words == null || words.isEmpty() || words.get(0) == null || words.get(0).trim().isEmpty();
+    if (empty || ++misses >= 2) continuous = false;
+    feedback = empty ? "没听清，请再试一次" : "未匹配到唯一的合法走法，请重说";
+    speak(empty ? "没听清请重说" : "走法无效请重说", true);
+  }
+}

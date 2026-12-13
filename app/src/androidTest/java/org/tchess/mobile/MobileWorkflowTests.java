@@ -382,24 +382,43 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     });
   }
 
-  public void testBlindPlayHidesBoardAndPreservesMoves() throws Exception {
+  private void openBlindGame() throws Exception {
     initial();
     click("黑方");
-    click("优势图面板");
     click("菜单");
     assertTrue(dialogText("盲棋").performAction(AccessibilityNodeInfo.ACTION_CLICK));
-    waitFor(() -> a.hasWindowFocus() && a.board.blind);
+    waitFor(() -> a.hasWindowFocus() && a.blind);
+    ui(() -> {
+      View root = a.getWindow().getDecorView();
+      assertNull(find(root, v -> v instanceof BoardView));
+      for (String label : new String[] {"退出盲棋", "手动走棋", "语音走棋", "连续听招", "重播", "上一步", "下一步"})
+        assertNotNull(label, text(root, label));
+      for (String label : new String[] {"摆子", "存谱", "换先", "识图", "分析面板"})
+        assertNull(label, text(root, label));
+      return null;
+    });
+  }
+
+  private void assertBlindHistory(String history) throws Exception {
+    ui(() -> {
+      assertEquals(history, a.game.history());
+      String last = a.game.node().getCnMove();
+      assertNotNull(find(a.getWindow().getDecorView(), v -> v instanceof TextView
+          && last.contentEquals(((TextView) v).getText())));
+      return null;
+    });
+  }
+
+  public void testBlindPlayHidesBoardAndPreservesMoves() throws Exception {
+    openBlindGame();
+    click("手动走棋");
+    waitFor(() -> a.board.isShown() && a.board.blind && a.board.getWidth() > 0);
+    getInstrumentation().waitForIdleSync();
     assertBoardImage(true);
     tapSquare(7, 7);
     tapSquare(4, 7);
-    assertEquals("h2e2", ui(() -> a.game.history()));
+    assertBlindHistory("h2e2");
     assertBoardImage(true);
-    ui(() -> {
-      String move = a.game.node().getCnMove();
-      assertNotNull(find(a.getWindow().getDecorView(), v -> v instanceof TextView
-          && ((TextView) v).getText().toString().contains(move)));
-      return null;
-    });
 
     click("翻转");
     assertTrue(ui(() -> a.board.flipped));
@@ -407,17 +426,48 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     dragSquare(1, 7, 2, 6);
     assertEquals("斜走炮不得生效", "h2e2", ui(() -> a.game.history()));
     dragSquare(1, 7, 4, 7);
-    assertEquals("h2e2 h7e7", ui(() -> a.game.history()));
+    assertBlindHistory("h2e2 h7e7");
     assertBoardImage(true);
     click("翻转");
-    click("摆子");
-    assertBoardImage(false);
-    click("取消");
-    assertBoardImage(true);
-    click("菜单");
-    assertTrue(dialogText("退出盲棋").performAction(AccessibilityNodeInfo.ACTION_CLICK));
-    waitFor(() -> a.hasWindowFocus() && !a.board.blind);
+    click("语音模式");
+    assertNull(ui(() -> find(a.getWindow().getDecorView(), v -> v instanceof BoardView)));
+    assertBlindHistory("h2e2 h7e7");
+    click("退出盲棋");
+    waitFor(() -> !a.blind && a.board.isShown());
     assertEquals("h2e2 h7e7", ui(() -> a.game.history()));
+    assertBoardImage(false);
+  }
+
+  private void submitSpeech(String... words) throws Exception {
+    // Deliver final hypotheses at the recognizer boundary without acquiring the microphone.
+    ui(() -> {
+      a.voice.submit(java.util.Arrays.asList(words));
+      return null;
+    });
+    getInstrumentation().waitForIdleSync();
+  }
+
+  public void testBlindSpeechAcceptsOnlyUniqueLegalMovesAndNavigatesHistory() throws Exception {
+    openBlindGame();
+    submitSpeech("黑方马二进三");
+    submitSpeech("炮二平八");
+    submitSpeech("炮二平五", "炮八平五");
+    assertEquals(Position.START, ui(() -> a.game.pos().fen()));
+    submitSpeech("炮二平五", "砲２平5");
+    assertBlindHistory("h2e2");
+    submitSpeech("红方兵三进一");
+    assertBlindHistory("h2e2");
+    submitSpeech("黑方马８进７");
+    assertBlindHistory("h2e2 h9g7");
+    click("上一步");
+    assertBlindHistory("h2e2");
+    click("下一步");
+    assertBlindHistory("h2e2 h9g7");
+    assertNull(ui(() -> find(a.getWindow().getDecorView(), v -> v instanceof BoardView)));
+    click("退出盲棋");
+    waitFor(() -> !a.blind && a.board.isShown());
+    assertEquals("h2e2 h9g7", ui(() -> a.game.history()));
+    assertNotNull(ui(() -> text(a.getWindow().getDecorView(), "摆子")));
     assertBoardImage(false);
   }
 
