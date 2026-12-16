@@ -2,6 +2,43 @@ plugins { id 'com.android.application' version '9.2.1' }
 
 // Use the release source set so a local voice can override only the packaged calls.
 def personalVoice = providers.gradleProperty('personalVoiceAssets').map { file(it) }.orNull
+def pikafishSha256 = '7d13d73569a9b571ba0eb20cf1596247bc2a42738967e61afef6482b231e900e'
+def pikafishWeights = providers.gradleProperty('pikafishWeights').map { new File(it) }.orNull
+if (pikafishWeights != null && !pikafishWeights.isAbsolute()) {
+    throw new GradleException('Use -PpikafishWeights=<absolute path to pikafish.nnue>')
+}
+
+@CacheableTask
+abstract class GeneratePikafishAssets extends DefaultTask {
+    @InputFile @Optional @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getWeights()
+    @Input abstract Property<String> getExpectedSha256()
+    @OutputDirectory abstract DirectoryProperty getOutputDir()
+    @javax.inject.Inject abstract FileSystemOperations getFileOps()
+
+    @TaskAction
+    void generate() {
+        // Clear the variant's generated assets when switching back to an unbundled build.
+        File dir = outputDir.get().asFile
+        fileOps.delete { delete(dir) }
+        dir.mkdirs()
+        if (!weights.isPresent()) return
+
+        File asset = new File(dir, 'engine/pikafish-20260906.nnue')
+        asset.parentFile.mkdirs()
+        def digest = java.security.MessageDigest.getInstance('SHA-256')
+        asset.withOutputStream { out ->
+            weights.get().asFile.eachByte(65536) { bytes, count ->
+                digest.update(bytes, 0, count)
+                out.write(bytes, 0, count)
+            }
+        }
+        if (digest.digest().encodeHex().toString() != expectedSha256.get()) {
+            fileOps.delete { delete(asset) }
+            throw new GradleException('Invalid SHA-256 for Pikafish 2026-09-06 weights')
+        }
+    }
+}
 
 android {
     if (personalVoice != null) {
@@ -14,8 +51,10 @@ android {
         applicationId 'org.cchess.mobile'
         minSdk 26
         targetSdk 35
-        versionCode 54
-        versionName '0.2.52'
+        versionCode 55
+        versionName '0.2.53'
+        buildConfigField 'boolean', 'BUNDLED_PIKAFISH', (pikafishWeights != null).toString()
+        buildConfigField 'String', 'PIKAFISH_SHA256', '"' + pikafishSha256 + '"'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
     }
@@ -26,12 +65,19 @@ android {
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += ['**/libpikafish.so'] } }
     androidResources {
         noCompress += ['onnx', 'ogg']
-        ignoreAssetsPatterns.add('*.nnue')
+        if (pikafishWeights == null) ignoreAssetsPatterns.add('*.nnue')
         // Exclude the old TTS download in existing build directories.
         ignoreAssetsPatterns.add('zh_CN-huayan-medium.onnx')
     }
     useLibrary 'android.test.runner'
     useLibrary 'android.test.base'
+}
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    def generate = tasks.register("generate${variant.name.capitalize()}PikafishAssets", GeneratePikafishAssets) {
+        if (pikafishWeights != null) weights.set(pikafishWeights)
+        expectedSha256.set(pikafishSha256)
+    }
+    variant.sources.assets.addGeneratedSourceDirectory(generate, { it.outputDir })
 }
 dependencies {
     implementation 'com.alphacephei:vosk-android:0.3.75'

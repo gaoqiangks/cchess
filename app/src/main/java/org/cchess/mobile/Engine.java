@@ -6,6 +6,10 @@ import android.os.Looper;
 import android.os.SystemClock;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -13,10 +17,13 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** One serial protocol owner. A new board invalidates all callbacks for the old board. */
 final class Engine implements AutoCloseable {
-  static final String WEIGHTS_NEEDED = "请在引擎管理中导入皮卡鱼权重";
+  static final String WEIGHTS_NEEDED =
+      BuildConfig.BUNDLED_PIKAFISH ? "请选择有效权重或恢复内置权重" : "请在引擎管理中导入皮卡鱼权重";
+  private static final String WEIGHTS_FILE = "pikafish-20260906.nnue";
 
   static final class Config {
     final String name, path, protocol, options;
+    private final String evalFile;
     final int threads, hash, multi;
 
     Config(
@@ -34,6 +41,15 @@ final class Engine implements AutoCloseable {
       this.threads = threads;
       this.hash = hash;
       this.multi = multi;
+      String selected = null;
+      for (String line : options.split("\n")) {
+        int sep = line.indexOf('=');
+        if (sep > 0 && line.substring(0, sep).trim().equalsIgnoreCase("EvalFile")) {
+          String value = line.substring(sep + 1).trim();
+          selected = value.isEmpty() ? null : value;
+        }
+      }
+      evalFile = selected;
     }
 
     String key() {
@@ -41,22 +57,57 @@ final class Engine implements AutoCloseable {
     }
 
     File builtinWeights(Context ctx) {
-      // Older installations already have a private copy at this path.
-      String name = "pikafish-20260906.nnue";
-      for (String line : options.split("\n")) {
-        int sep = line.indexOf('=');
-        if (sep > 0 && line.substring(0, sep).trim().equalsIgnoreCase("EvalFile"))
-          name = line.substring(sep + 1).trim();
-      }
+      String name = evalFile == null ? WEIGHTS_FILE : evalFile;
       File selected = new File(name);
       return selected.isAbsolute() ? selected : new File(ctx.getFilesDir(), name);
     }
 
+    boolean usesBundledWeights() {
+      return BuildConfig.BUNDLED_PIKAFISH && path.isEmpty() && evalFile == null;
+    }
+
     boolean needsWeights(Context ctx) {
-      if (!path.isEmpty()) return false;
+      if (!path.isEmpty() || usesBundledWeights()) return false;
       File weights = builtinWeights(ctx);
       return !weights.isFile() || weights.length() == 0;
     }
+  }
+
+  // The native engine needs a filesystem path. Extract on its worker, never on the UI thread.
+  private static File verifiedFile;
+  private static long verifiedLength, verifiedTime;
+
+  static synchronized void prepareBundledWeights(Context ctx, File target) throws Exception {
+    if (target.equals(verifiedFile)
+        && target.length() == verifiedLength
+        && target.lastModified() == verifiedTime) return;
+    if (!target.isFile() || !validWeights(target)) {
+      File temp = new File(target.getParentFile(), WEIGHTS_FILE + ".tmp");
+      try {
+        try (InputStream in = ctx.getAssets().open("engine/" + WEIGHTS_FILE)) {
+          Files.copy(in, temp.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+        if (!validWeights(temp)) throw new IOException("内置皮卡鱼权重校验失败，请重新安装应用");
+        Files.move(
+            temp.toPath(), target.toPath(),
+            StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+      } finally {
+        temp.delete();
+      }
+    }
+    verifiedFile = target;
+    verifiedLength = target.length();
+    verifiedTime = target.lastModified();
+  }
+
+  private static boolean validWeights(File file) throws Exception {
+    MessageDigest sha = MessageDigest.getInstance("SHA-256");
+    try (DigestInputStream in = new DigestInputStream(new FileInputStream(file), sha)) {
+      byte[] buffer = new byte[65536];
+      while (in.read(buffer) != -1) {}
+    }
+    String hex = String.format(Locale.ROOT, "%064x", new java.math.BigInteger(1, sha.digest()));
+    return hex.equals(BuildConfig.PIKAFISH_SHA256);
   }
 
   static final class Info {
@@ -248,6 +299,7 @@ final class Engine implements AutoCloseable {
     disconnect();
     File dir = ctx.getFilesDir();
     boolean built = cfg.path.isEmpty();
+    if (cfg.usesBundledWeights()) prepareBundledWeights(ctx, cfg.builtinWeights(ctx));
     File exe =
         built
             ? new File(ctx.getApplicationInfo().nativeLibraryDir, "libpikafish.so")

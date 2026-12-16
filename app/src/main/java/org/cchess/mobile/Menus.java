@@ -17,6 +17,8 @@ import java.util.*;
 final class Menus {
   private static final String PIKAFISH_RELEASE =
       "https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06";
+  private static final String BUNDLED_WEIGHT_INFO =
+      "已内置皮卡鱼 2026-09-06 官方棋力权重，默认无需导入。该权重仅供个人非商业使用，商用须另获授权。";
 
   private final MainActivity a;
   private final Ui ui;
@@ -462,7 +464,11 @@ final class Menus {
     Ui.Form f = ui.new Form("配置 · " + config.name);
     if (id.equals("builtin")) {
       f.content.addView(
-          ui.label("从皮卡鱼官方 2026-09-06 发布包解压 pikafish.nnue，再选择该文件。个人非商业使用适用官方权重许可。", 14, Ui.MUTED));
+          ui.label(
+              BuildConfig.BUNDLED_PIKAFISH
+                  ? BUNDLED_WEIGHT_INFO
+                  : "从皮卡鱼官方 2026-09-06 发布包解压 pikafish.nnue，再选择该文件。个人非商业使用适用官方权重许可。",
+              14, Ui.MUTED));
       f.content.addView(ui.button("前往皮卡鱼官方下载页", false, () -> link(PIKAFISH_RELEASE)));
     }
     int weightRow = f.content.getChildCount();
@@ -488,6 +494,8 @@ final class Menus {
     f.content.addView(
         ui.button("导入引擎权重文件", false, () -> a.files.pickWeight(id, values)),
         id.equals("builtin") ? weightRow : f.content.getChildCount());
+    if (id.equals("builtin") && BuildConfig.BUNDLED_PIKAFISH)
+      f.content.addView(restoreWeightsButton(values), weightRow + 1);
     f.show(
         () -> {
           int msValue = f.value(ms, 10, 3600000),
@@ -517,6 +525,40 @@ final class Menus {
           if (id.equals(p.text("engineId", "builtin"))) a.refreshSearch();
           refreshEngineList();
         });
+  }
+
+  private TextView restoreWeightsButton(EditText values) {
+    TextView restore =
+        ui.button(
+            "恢复内置权重",
+            false,
+            () -> {
+              values.setText(withoutEvalFile(values.getText().toString()));
+              a.notice("点「保存」后恢复内置权重");
+            });
+    TextWatcher watcher =
+        new TextWatcher() {
+          @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+          @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+          @Override
+          public void afterTextChanged(Editable text) {
+            String options = text.toString();
+            restore.setVisibility(options.equals(withoutEvalFile(options)) ? View.GONE : View.VISIBLE);
+          }
+        };
+    values.addTextChangedListener(watcher);
+    watcher.afterTextChanged(values.getText());
+    return restore;
+  }
+
+  private static String withoutEvalFile(String options) {
+    List<String> keep = new ArrayList<>();
+    for (String line : options.split("\n", -1)) {
+      int sep = line.indexOf('=');
+      if (sep < 0 || !line.substring(0, sep).trim().equalsIgnoreCase("EvalFile")) keep.add(line);
+    }
+    return String.join("\n", keep);
   }
 
   private void reportOptions(String id) {
@@ -916,6 +958,10 @@ final class Menus {
   }
 
   void weightsHelp() {
+    if (BuildConfig.BUNDLED_PIKAFISH) {
+      configureEngine("builtin");
+      return;
+    }
     new AlertDialog.Builder(a)
         .setTitle("导入皮卡鱼棋力权重")
         .setMessage("引擎已安装。从皮卡鱼官方 2026-09-06 发布包中解压 pikafish.nnue，然后选择该文件。导入一次后，即可离线对弈和分析。")
@@ -941,8 +987,11 @@ final class Menus {
         () ->
             ui.message(
                 "开源许可",
-                "本项目移植自 sojourners 的 TCHESS V2.0。移植代码和皮卡鱼引擎采用 GPLv3。引擎对应版本为"
-                    + " 2026-09-06。棋力权重由用户从皮卡鱼官方获取，商业使用须另获授权。象棋识图模型标注 AGPLv3，ONNX Runtime 采用 MIT 许可。源码与第三方声明见"
+                "本项目移植自 sojourners 的 TCHESS V2.0。移植代码和皮卡鱼引擎采用 GPLv3。"
+                    + (BuildConfig.BUNDLED_PIKAFISH
+                        ? BUNDLED_WEIGHT_INFO
+                        : "引擎对应版本为 2026-09-06。棋力权重由用户从皮卡鱼官方获取，商业使用须另获授权。")
+                    + "象棋识图模型标注 AGPLv3，ONNX Runtime 采用 MIT 许可。源码与第三方声明见"
                     + " github.com/gaoqiangks/cchess。"));
   }
 

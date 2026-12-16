@@ -552,6 +552,48 @@ public class PortTests extends InstrumentationTestCase {
     }
   }
 
+  public void testBundledWeightsRespectExplicitEvalFile() throws Exception {
+    Context ctx = target();
+    Engine.Config defaults = new Engine.Config("皮卡鱼", "", "uci", "", 1, 16, 1);
+    assertEquals(BuildConfig.BUNDLED_PIKAFISH, defaults.usesBundledWeights());
+    if (BuildConfig.BUNDLED_PIKAFISH) assertFalse(defaults.needsWeights(ctx));
+    File custom = File.createTempFile("custom-", ".nnue", ctx.getCacheDir());
+    try {
+      String options = "EvalFile=unused.nnue\n eVaLfIlE = " + custom.getAbsolutePath();
+      Engine.Config selected = new Engine.Config("皮卡鱼", "", "uci", options, 1, 16, 1);
+      assertFalse(selected.usesBundledWeights());
+      assertEquals(custom, selected.builtinWeights(ctx));
+      assertTrue(selected.needsWeights(ctx));
+      Files.write(custom.toPath(), new byte[] {1});
+      assertFalse(selected.needsWeights(ctx));
+      Engine.Config external = new Engine.Config("外部", "/other", "uci", "", 1, 16, 1);
+      assertFalse(external.usesBundledWeights());
+      assertFalse(external.needsWeights(ctx));
+    } finally {
+      custom.delete();
+    }
+  }
+
+  public void testBundledWeightsRepairAndReuse() throws Exception {
+    if (!BuildConfig.BUNDLED_PIKAFISH) return;
+    Context ctx = target();
+    File file = File.createTempFile("bundled-", ".nnue", ctx.getCacheDir());
+    try {
+      Files.write(file.toPath(), new byte[] {1, 2, 3});
+      Engine.prepareBundledWeights(ctx, file);
+      assertEquals(50706378L, file.length());
+      Engine.verifyBuiltinWeights(ctx, file);
+      long modified = file.lastModified();
+      Engine.prepareBundledWeights(ctx, file);
+      assertEquals(modified, file.lastModified());
+      Files.write(file.toPath(), new byte[] {0});
+      Engine.prepareBundledWeights(ctx, file);
+      assertEquals(50706378L, file.length());
+    } finally {
+      file.delete();
+    }
+  }
+
   public void testEngineAndStaleSearch() throws Exception {
     Engine engine = new Engine(target());
     String options = new Preferences(target()).engine("builtin").options;

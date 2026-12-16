@@ -50,7 +50,8 @@ final class AnalysisPanel extends ScrollView {
     empty.setClickable(setup);
     empty.setTextColor(setup ? Ui.GREEN : Ui.MUTED);
     String last = a.game.node().getCnMove();
-    if (setup) empty.setText("点此导入皮卡鱼棋力权重");
+    if (setup)
+      empty.setText(BuildConfig.BUNDLED_PIKAFISH ? "点此恢复内置权重或重新导入" : "点此导入皮卡鱼棋力权重");
     else if (!message.isEmpty()) empty.setText(message);
     else if (a.analysis) empty.setText("正在计算推荐着法…");
     else if (a.blind) empty.setText("依次点起点和落点，或直接拖动走棋。再点起点可取消。");
