@@ -3,6 +3,7 @@ package org.tchess.mobile;
 import android.graphics.*;
 import android.test.InstrumentationTestCase;
 import java.util.Arrays;
+import java.util.BitSet;
 
 /**
  * Render an unfamiliar position and both counter conventions without bundling source photographs.
@@ -47,6 +48,46 @@ public class DiagramGlyphsTest extends InstrumentationTestCase {
       canvas.drawText(glyph, x - bounds.exactCenterX(), y - bounds.exactCenterY(), ink);
     }
     return image;
+  }
+
+  private Detector.Recognition draft(char[][] cells, boolean flipped) {
+    Detector.Recognition result = new Detector.Recognition(cells, new BitSet(), flipped);
+    result.sourceGrid = PrintedGrid.fromBox(new Detector.Box('0', 251, 289, 416, 468, 1),
+        0, 0, 1, 1);
+    return result;
+  }
+
+  public void testMatchingExtraElephantStaysInDraftInBothOrientations() {
+    char[][] cells = Position.parse("3k5/9/9/9/5N3/9/9/4B4/9/2B1K3B").cells;
+    for (boolean flipped : new boolean[] {false, true}) {
+      Bitmap image = draw(flipped ? Position.rotate(cells) : cells, !flipped);
+      try {
+        Detector.Recognition result = draft(cells, flipped);
+        assertTrue(BoardGlyphs.confirmExcess(image, result));
+        assertFalse(result.playable());
+        assertTrue(result.problem().contains("红相"));
+        assertEquals(3, result.review.cardinality());
+        for (int i : new int[] {67, 83, 89}) assertTrue(result.review.get(i));
+        assertEquals('N', result.board[4][5]);
+      } finally {
+        image.recycle();
+      }
+    }
+  }
+
+  public void testDifferentOrBlankFacesDoNotConfirmAThirdRook() {
+    char[][] board = Position.parse(Position.START).cells;
+    Bitmap image = draw(board, true);
+    try {
+      board[9][7] = 'R';  // The real counter next to the corner rook is a horse.
+      Detector.Recognition result = draft(board, false);
+      assertFalse(BoardGlyphs.confirmExcess(image, result));
+      image.eraseColor(Color.WHITE);
+      assertFalse(BoardGlyphs.confirmExcess(image, result));
+      assertTrue(result.review.isEmpty());
+    } finally {
+      image.recycle();
+    }
   }
 
   private void check(String fen, boolean flipped, boolean redDiscs) throws Exception {

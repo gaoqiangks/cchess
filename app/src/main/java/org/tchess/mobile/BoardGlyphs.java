@@ -14,29 +14,19 @@ final class BoardGlyphs {
 
   private BoardGlyphs() {}
 
-  static BitSet[] refine(
-      Bitmap source,
-      Detector.Box board,
-      int left,
-      int top,
-      float sx,
-      float sy,
-      Detector.Box[] centres,
-      Detector.Box[] chosen,
-      boolean[] trusted,
-      BitSet needsGlyph) {
+  private static Glyph[] sample(Bitmap source, float width, float height, float[] xs, float[] ys,
+      BitSet selected) {
     Bitmap sample = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888);
     Glyph[] glyphs = new Glyph[90];
     try {
       Canvas canvas = new Canvas(sample);
       Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
       Matrix matrix = new Matrix();
-      float scaleX = (SIDE - 1) / (.64f * board.w / 8);
-      float scaleY = (SIDE - 1) / (.64f * board.h / 9);
+      float scaleX = (SIDE - 1) / (.64f * width / 8);
+      float scaleY = (SIDE - 1) / (.64f * height / 9);
       int[] pixels = new int[SIDE * SIDE];
-      for (int i = 0; i < 90; i++) {
-        if (centres[i] == null) continue;
-        float x = left + centres[i].cx / sx, y = top + centres[i].cy / sy;
+      for (int i = selected.nextSetBit(0); i >= 0; i = selected.nextSetBit(i + 1)) {
+        float x = xs[i], y = ys[i];
         if (x < SIDE / (2 * scaleX)
             || y < SIDE / (2 * scaleY)
             || x + SIDE / (2 * scaleX) >= source.getWidth()
@@ -51,6 +41,62 @@ final class BoardGlyphs {
     } finally {
       sample.recycle();
     }
+    return glyphs;
+  }
+
+  // Count violations alone are weak evidence: an obscured horse can look like a
+  // third rook. Compare the ink at the fitted intersections, independently of
+  // which classifier supplied the label or where it placed the detection box.
+  static boolean confirmExcess(Bitmap source, Detector.Recognition draft) {
+    PrintedGrid grid = draft.sourceGrid;
+    if (grid == null || grid.dx < SIDE || grid.dy < SIDE) return false;
+    BitSet cells = new BitSet(90);
+    for (char p : "ABRNCPabrncp".toCharArray()) {
+      cells.clear();
+      for (int i = 0; i < 90; i++)
+        if (draft.board[i / 9][i % 9] == p) cells.set(draft.imageFlipped ? 89 - i : i);
+      if (cells.cardinality() <= Position.materialLimit(p)) continue;
+      Glyph[] faces = sample(source, grid.dx * 8, grid.dy * 9, grid.x, grid.y, cells);
+      if (!allMatch(faces, cells)) continue;
+      for (int i = cells.nextSetBit(0); i >= 0; i = cells.nextSetBit(i + 1))
+        draft.review.set(draft.imageFlipped ? 89 - i : i);
+      return true;
+    }
+    return false;
+  }
+
+  private static boolean allMatch(Glyph[] faces, BitSet cells) {
+    for (int i = cells.nextSetBit(0); i >= 0; i = cells.nextSetBit(i + 1)) {
+      Glyph a = faces[i];
+      if (a == null) return false;
+      for (int j = cells.nextSetBit(0); j < i; j = cells.nextSetBit(j + 1)) {
+        Glyph b = faces[j];
+        if (!a.sameFace(b, Math.max(a.match(b), b.match(a)))) return false;
+      }
+    }
+    return true;
+  }
+
+  static BitSet[] refine(
+      Bitmap source,
+      Detector.Box board,
+      int left,
+      int top,
+      float sx,
+      float sy,
+      Detector.Box[] centres,
+      Detector.Box[] chosen,
+      boolean[] trusted,
+      BitSet needsGlyph) {
+    float[] xs = new float[90], ys = new float[90];
+    BitSet selected = new BitSet(90);
+    for (int i = 0; i < 90; i++) {
+      if (centres[i] == null) continue;
+      xs[i] = left + centres[i].cx / sx;
+      ys[i] = top + centres[i].cy / sy;
+      selected.set(i);
+    }
+    Glyph[] glyphs = sample(source, board.w, board.h, xs, ys, selected);
     Detector.Box[] before = chosen.clone();
     BitSet[] peers = new BitSet[90];
     float[][] matches = new float[90][];

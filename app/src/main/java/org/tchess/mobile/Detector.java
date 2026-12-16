@@ -1264,6 +1264,12 @@ final class Detector implements AutoCloseable {
       base.glyphPeers = glyphPeers;
       base.overlayConflicts = overlayConflicts;
       if (base.legalTurns != 0) return base;
+      // Preserve visibly duplicated counters in both automatic and in-depth
+      // imports before a legality-constrained search can substitute pieces.
+      if (oppositePalaces(base.board) && BoardGlyphs.confirmExcess(image, base)) {
+        if (views != null) views.verifiedCrop = true;
+        return base;
+      }
       if (views != null) {
         pendingDraft = base;
         // A verified digital correction can make the position legal without
