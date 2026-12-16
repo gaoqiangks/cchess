@@ -113,11 +113,12 @@ final class DocumentActions {
   // A screenshot can be inserted as pending and then published in a second media update.
   // Some pickers snapshot the timeline on launch. Observe changes only, never query photos.
   static final class AlbumLaunch extends ContentObserver implements Runnable {
-    private static final int RESUME_MS = 500, INSERT_MS = 700, SETTLE_MS = 300, MAX_WAIT_MS = 1000;
+    private static final int RESUME_WINDOW_MS = 1200, PUBLISH_MS = 700, SETTLE_MS = 300;
+    private static final int MAX_WAIT_MS = 1000;
     private final Handler main;
     private final Runnable open;
     private ContentResolver resolver;
-    private long readyAt, deadline;
+    private long justResumedUntil, readyAt, deadline;
 
     AlbumLaunch(Handler main, Runnable open) {
       super(main);
@@ -127,7 +128,7 @@ final class DocumentActions {
 
     void resume(ContentResolver content) {
       // The initial insertion may have happened while cchess was in the background.
-      readyAt = SystemClock.uptimeMillis() + RESUME_MS;
+      justResumedUntil = SystemClock.uptimeMillis() + RESUME_WINDOW_MS;
       try {
         content.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, this);
         resolver = content;
@@ -150,8 +151,8 @@ final class DocumentActions {
     }
 
     @Override public void onChange(boolean selfChange, Uri uri, int flags) {
-      int delay = (flags & ContentResolver.NOTIFY_INSERT) != 0 ? INSERT_MS : SETTLE_MS;
-      readyAt = SystemClock.uptimeMillis() + delay;
+      int delay = (flags & ContentResolver.NOTIFY_INSERT) != 0 ? PUBLISH_MS : SETTLE_MS;
+      readyAt = Math.max(readyAt, SystemClock.uptimeMillis() + delay);
       if (deadline != 0) {
         main.removeCallbacks(this);
         run();
@@ -160,7 +161,11 @@ final class DocumentActions {
 
     void request() {
       if (deadline != 0) return;
-      deadline = SystemClock.uptimeMillis() + MAX_WAIT_MS;
+      long now = SystemClock.uptimeMillis();
+      // Restoring the window can consume most of the publication window before a tap is
+      // even possible. Give a quick tap its own bounded wait for the missing update.
+      if (now < justResumedUntil) readyAt = Math.max(readyAt, now + PUBLISH_MS);
+      deadline = now + MAX_WAIT_MS;
       run();
     }
 

@@ -113,6 +113,22 @@ public class DocumentPickerTest extends InstrumentationTestCase {
     assertFalse(opened.await(1200, TimeUnit.MILLISECONDS));
   }
 
+  public void testScreenshotWaitStartsAtTapAfterWindowRestore() throws Exception {
+    CountDownLatch opened = new CountDownLatch(1);
+    DocumentActions.AlbumLaunch album = new DocumentActions.AlbumLaunch(
+        new Handler(Looper.getMainLooper()), opened::countDown);
+    getInstrumentation().runOnMainSync(() ->
+        album.resume(getInstrumentation().getTargetContext().getContentResolver()));
+    try {
+      Thread.sleep(550);
+      getInstrumentation().runOnMainSync(album::request);
+      assertFalse(opened.await(150, TimeUnit.MILLISECONDS));
+      assertTrue(opened.await(1500, TimeUnit.MILLISECONDS));
+    } finally {
+      getInstrumentation().runOnMainSync(album::pause);
+    }
+  }
+
   static void assertAlbumIntent(Intent intent) {
     String action = intent.getAction();
     assertTrue("Expected a photo picker or gallery: " + action,
