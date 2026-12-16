@@ -95,7 +95,8 @@ final class Menus {
   private void imageTools() {
     list(
         "图片工具",
-        new String[] {"从剪贴板识别棋盘图片", "复制局面图片", "导出棋盘 PNG"},
+        new String[] {"从本机文件识图", "从剪贴板识别棋盘图片", "复制局面图片", "导出棋盘 PNG"},
+        a.files::pickScreenshotFile,
         a.files::pasteImage,
         a.files::copyImage,
         a.files::saveImage);

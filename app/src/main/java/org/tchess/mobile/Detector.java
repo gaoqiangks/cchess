@@ -288,6 +288,14 @@ final class Detector implements AutoCloseable {
   }
 
   private Recognition readPiecesForEditor(Bitmap image) throws Exception {
+    if (rakuPhotograph != null) {
+      try {
+        Recognition broadcast = BroadcastBoard.read(image, rakuPhotograph::readPanel);
+        if (broadcast != null) return broadcast;
+      } catch (Exception e) {
+        android.util.Log.w("TChessRecognition", "Broadcast board check failed", e);
+      }
+    }
     Recognition recovered = photoRecovery.read(image);
     if (recovered != null)
       return recovered.partial ? completePhotograph(image, recovered) : recovered;

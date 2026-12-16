@@ -780,6 +780,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     assertTrue(ui(a::hasWindowFocus));
     click("菜单");
     assertTrue(dialogText("图片工具").performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    assertNotNull(dialogText("从本机文件识图"));
     assertNotNull(dialogText("导出棋盘 PNG"));
   }
 
@@ -797,6 +798,7 @@ public class MobileWorkflowTests extends InstrumentationTestCase {
     getInstrumentation().addMonitor(monitor);
     try {
       click("识图");
+      waitFor(() -> !attempts.isEmpty());
     } finally {
       getInstrumentation().removeMonitor(monitor);
     }

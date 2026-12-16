@@ -4,6 +4,7 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.database.ContentObserver;
 import android.database.Cursor;
 import android.graphics.*;
 import android.net.Uri;
@@ -29,6 +30,7 @@ final class DocumentActions {
       ACTIVATE = 108,
       WEIGHT = 109;
   private final MainActivity a;
+  final AlbumLaunch album;
   private Detector detector;
   static final int BINARY = 110,
       INSTALL_PERMISSION = 111,
@@ -53,8 +55,9 @@ final class DocumentActions {
   private long lastAutoRevision = -1;
   private Game lastAutoGame;
 
-  DocumentActions(MainActivity a) {
+  DocumentActions(MainActivity a, Handler main) {
     this.a = a;
+    album = new AlbumLaunch(main, this::openAlbum);
   }
 
   void restore(Bundle state) {
@@ -89,7 +92,7 @@ final class DocumentActions {
 
   void pick(int kind) {
     if (kind == IMAGE) {
-      openAlbum();
+      album.request();
       return;
     }
     boolean saveDirectory =
@@ -107,7 +110,85 @@ final class DocumentActions {
     launchFilePicker(i, kind, saveDirectory ? authorizedSaveTree() : null);
   }
 
+  // A screenshot can be inserted as pending and then published in a second media update.
+  // Some pickers snapshot the timeline on launch. Observe changes only, never query photos.
+  static final class AlbumLaunch extends ContentObserver implements Runnable {
+    private static final int RESUME_MS = 500, INSERT_MS = 700, SETTLE_MS = 300, MAX_WAIT_MS = 1000;
+    private final Handler main;
+    private final Runnable open;
+    private ContentResolver resolver;
+    private long readyAt, deadline;
+
+    AlbumLaunch(Handler main, Runnable open) {
+      super(main);
+      this.main = main;
+      this.open = open;
+    }
+
+    void resume(ContentResolver content) {
+      // The initial insertion may have happened while cchess was in the background.
+      readyAt = SystemClock.uptimeMillis() + RESUME_MS;
+      try {
+        content.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, this);
+        resolver = content;
+      } catch (SecurityException | IllegalArgumentException ignored) {
+        // Some devices restrict notifications. The system picker still works without access.
+      }
+    }
+
+    void pause() {
+      main.removeCallbacks(this);
+      deadline = 0;
+      if (resolver != null) {
+        resolver.unregisterContentObserver(this);
+        resolver = null;
+      }
+    }
+
+    @Override public void onChange(boolean selfChange) {
+      onChange(selfChange, (Uri) null, 0);
+    }
+
+    @Override public void onChange(boolean selfChange, Uri uri, int flags) {
+      int delay = (flags & ContentResolver.NOTIFY_INSERT) != 0 ? INSERT_MS : SETTLE_MS;
+      readyAt = SystemClock.uptimeMillis() + delay;
+      if (deadline != 0) {
+        main.removeCallbacks(this);
+        run();
+      }
+    }
+
+    void request() {
+      if (deadline != 0) return;
+      deadline = SystemClock.uptimeMillis() + MAX_WAIT_MS;
+      run();
+    }
+
+    @Override public void run() {
+      if (deadline == 0) return;
+      long when = Math.min(readyAt, deadline);
+      if (when > SystemClock.uptimeMillis()) {
+        main.postAtTime(this, when);
+      } else {
+        deadline = 0;
+        open.run();
+      }
+    }
+  }
+
+  void pickScreenshotFile() {
+    // Bypass cached OEM galleries using the system file browser and its single-file grant.
+    Intent file = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+        .setType("image/*").putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+        .putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents", "primary:Pictures/Screenshots"))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    if (!startAlbum(file))
+      a.ui.message("无法浏览文件", "请启用系统文件选择器，或从截图预览中把图片分享给 cchess。");
+  }
+
   private void openAlbum() {
+    if (a.isFinishing() || a.isDestroyed()) return;
     Intent photos = new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*");
     photos.putExtra(MediaStore.EXTRA_PICK_IMAGES_LAUNCH_TAB, MediaStore.PICK_IMAGES_TAB_IMAGES);
     if (startAlbum(photos)) return;

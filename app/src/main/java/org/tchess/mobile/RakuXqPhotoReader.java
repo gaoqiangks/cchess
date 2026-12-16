@@ -115,22 +115,29 @@ final class RakuXqPhotoReader implements AutoCloseable {
   }
 
   synchronized Result read(Bitmap bitmap) throws IOException, OrtException {
-    return read(bitmap, 0, false);
+    return read(bitmap, 0, false, .10);
   }
 
   synchronized Result readPhotograph(Bitmap bitmap, int quarterTurns) throws IOException, OrtException {
-    return read(bitmap, quarterTurns, true);
+    return read(bitmap, quarterTurns, true, .10);
   }
 
-  private Result read(Bitmap bitmap, int quarterTurns, boolean photograph) throws IOException, OrtException {
+  // A broadcast may also show a small board on the table between the players.
+  // Only the large display board fills most of a side panel.
+  synchronized Result readPanel(Bitmap bitmap, int quarterTurns) throws IOException, OrtException {
+    return read(bitmap, quarterTurns, true, .45);
+  }
+
+  private Result read(Bitmap bitmap, int quarterTurns, boolean photograph, double minArea)
+      throws IOException, OrtException {
     if (pose == null) pose = open("rakuxq-pose.onnx");
     if (layout == null) layout = open("rakuxq-layout.onnx");
     Photo image = modelPixels(bitmap).rotate(quarterTurns);
     int width = image.width, height = image.height;
 
-    Pose bestPose = locate(image, 1.25);
+    Pose bestPose = locate(image, 1.25, minArea);
     if (height < width * 1.5 || bestPose == null || extendsOutside(image, bestPose.corners)) {
-      Pose wider = locate(image, 1.5);
+      Pose wider = locate(image, 1.5, minArea);
       if (wider != null && (bestPose == null || wider.confidence > bestPose.confidence)) {
         bestPose = wider;
       }
@@ -231,7 +238,7 @@ final class RakuXqPhotoReader implements AutoCloseable {
     return new Photo(width, height, pixels);
   }
 
-  private Pose locate(Photo image, double padding) throws IOException, OrtException {
+  private Pose locate(Photo image, double padding, double minArea) throws IOException, OrtException {
     double scale = Math.max(image.width, image.height) * padding / POSE_SIZE;
     double originX = image.width / 2.0 - 128 * scale;
     double originY = image.height / 2.0 - 128 * scale;
@@ -257,7 +264,8 @@ final class RakuXqPhotoReader implements AutoCloseable {
         float yScore = Math.max(0, ys.get(offset + sy));
         minimum = Math.min(minimum, (float) Math.sqrt(xScore * yScore));
       }
-      return Float.isFinite(minimum) && plausible(corners, image) ? new Pose(corners, minimum) : null;
+      return Float.isFinite(minimum) && plausible(corners, image, minArea)
+          ? new Pose(corners, minimum) : null;
     }
   }
 
@@ -269,7 +277,7 @@ final class RakuXqPhotoReader implements AutoCloseable {
     return best;
   }
 
-  private static boolean plausible(float[] corners, Photo image) {
+  private static boolean plausible(float[] corners, Photo image, double minArea) {
     double crossSign = 0;
     double twiceArea = 0;
     for (int i = 0; i < 4; i++) {
@@ -282,7 +290,7 @@ final class RakuXqPhotoReader implements AutoCloseable {
       crossSign = cross;
       twiceArea += (double) corners[a] * corners[b + 1] - (double) corners[a + 1] * corners[b];
     }
-    return Math.abs(twiceArea) >= .20 * image.width * image.height;
+    return Math.abs(twiceArea) >= 2 * minArea * image.width * image.height;
   }
 
   private static boolean extendsOutside(Photo image, float[] corners) {

@@ -144,7 +144,7 @@ public final class MainActivity extends Activity {
     }
     records = new RecordCatalog(this, prefs);
     session.id = records.bind(session.uri.isEmpty() ? null : Uri.parse(session.uri), session.id);
-    files = new DocumentActions(this);
+    files = new DocumentActions(this, main);
     menus = new Menus(this);
     files.restore(state);
     if (blind) blindFlipped = state.getBoolean("blindFlipped", playerPerspective(prefs.flag("flip", false)));
@@ -1891,7 +1891,14 @@ public final class MainActivity extends Activity {
   }
 
   @Override
+  protected void onResume() {
+    super.onResume();
+    files.album.resume(getContentResolver());
+  }
+
+  @Override
   protected void onPause() {
+    files.album.pause();
     if (blind) voice.focusLost();
     super.onPause();
   }
