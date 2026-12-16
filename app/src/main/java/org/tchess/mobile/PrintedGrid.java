@@ -16,27 +16,28 @@ final class PrintedGrid {
     int w = Math.round(source.width() * scale), h = Math.round(source.height() * scale);
     if (Math.min(w, h) < 140) return null;
     Bitmap sample = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-    int[] pixels = new int[w * h];
+    int[] g = new int[w * h];
     try {
       new Canvas(sample)
           .drawBitmap(image, source, new Rect(0, 0, w, h), new Paint(Paint.FILTER_BITMAP_FLAG));
-      sample.getPixels(pixels, 0, w, 0, 0, w, h);
+      sample.getPixels(g, 0, w, 0, 0, w, h);
     } finally {
       sample.recycle();
     }
-    int[] g = new int[pixels.length];
     for (int i = 0; i < g.length; i++) {
-      int p = pixels[i];
+      int p = g[i];
       g[i] = (77 * (p >> 16 & 255) + 150 * (p >> 8 & 255) + 29 * (p & 255) + 128) >> 8;
     }
     int d = Math.max(2, Math.round(Math.min(w, h) * .008f));
-    // Store each axis in row-major order and the other axis transposed.
-    float[][] vx = new float[h][w], hy = new float[w][h];
+    // Contrast is a half-integer in [0, 255]. Store twice its value exactly,
+    // with the second axis transposed for contiguous projections.
+    short[][] vx = new short[h][w], hy = new short[w][h];
     for (int j = 0; j < h; j++)
       for (int i = 0; i < w; i++) {
         int k = j * w + i;
-        if (i >= d && i + d < w) vx[j][i] = Math.max(0, .5f * (g[k - d] + g[k + d]) - g[k]);
-        if (j >= d && j + d < h) hy[i][j] = Math.max(0, .5f * (g[k - w * d] + g[k + w * d]) - g[k]);
+        if (i >= d && i + d < w) vx[j][i] = (short) Math.max(0, g[k - d] + g[k + d] - 2 * g[k]);
+        if (j >= d && j + d < h)
+          hy[i][j] = (short) Math.max(0, g[k - w * d] + g[k + w * d] - 2 * g[k]);
       }
     float[] xs = fitAxis(project(vx, 0, h - 1), false);
     float[] ys = fitAxis(project(hy, (int) xs[0], (int) xs[8]), true);
@@ -49,7 +50,7 @@ final class PrintedGrid {
     return grid.lineContrast >= 14 && grid.dx >= 6 && grid.dy >= 6 ? grid : null;
   }
 
-  private PrintedGrid(Rect src, int w, int h, float[][] vx, float[][] hy, float[] xs, float[] ys) {
+  private PrintedGrid(Rect src, int w, int h, short[][] vx, short[][] hy, float[] xs, float[] ys) {
     float[][] vert = refine(vx, xs, ys), horiz = refine(hy, ys, xs);
     float xm = (xs[0] + xs[8]) * .5f, ym = (ys[0] + ys[9]) * .5f;
     dx = step(xs) * src.width() / w;
@@ -239,11 +240,11 @@ final class PrintedGrid {
     return median(gaps);
   }
 
-  private static float[] project(float[][] rows, int first, int last) {
+  private static float[] project(short[][] rows, int first, int last) {
     float[] values = new float[rows[0].length];
     for (int r = first; r <= last; r++)
       for (int k = 0; k < values.length; k++) values[k] += rows[r][k];
-    for (int k = 0; k < values.length; k++) values[k] /= last - first + 1;
+    for (int k = 0; k < values.length; k++) values[k] /= 2 * (last - first + 1);
     return values;
   }
 
@@ -318,13 +319,13 @@ final class PrintedGrid {
     return lines;
   }
 
-  private static float[][] refine(float[][] map, float[] axis, float[] cross) {
+  private static float[][] refine(short[][] map, float[] axis, float[] cross) {
     float step = step(axis), extent = cross[cross.length - 1] - cross[0];
-    int[] rows = new int[128];
+    short[][] rows = new short[128][];
     float[] rel = new float[128];
     for (int t = 0; t < 128; t++) {
       float q = .025f + .95f * t / 127;
-      rows[t] = Math.round(cross[0] + extent * q);
+      rows[t] = map[Math.round(cross[0] + extent * q)];
       rel[t] = q - .5f;
     }
     float[][] result = new float[axis.length][3];
@@ -340,9 +341,9 @@ final class PrintedGrid {
           for (int t = 0; t < 128; t++) {
             int column =
                 Math.min(map[0].length - 1, Math.max(0, Math.round(centre + slope * rel[t])));
-            score += map[rows[t]][column];
+            score += rows[t][column];
           }
-          score = score / 128 * (1 - .13f * (Math.abs(delta) + Math.abs(slope)) / step);
+          score = score / (2 * rows.length) * (1 - .13f * (Math.abs(delta) + Math.abs(slope)) / step);
           if (score > out[0]) {
             out[0] = score;
             out[1] = centre;

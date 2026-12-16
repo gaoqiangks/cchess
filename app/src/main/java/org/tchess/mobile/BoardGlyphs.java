@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import java.util.Arrays;
 import java.util.BitSet;
 
 /** Compares glyphs printed in the same diagram. No photograph or template is retained. */
@@ -52,9 +53,14 @@ final class BoardGlyphs {
     }
     Detector.Box[] before = chosen.clone();
     BitSet[] peers = new BitSet[90];
+    float[][] matches = new float[90][];
     for (int i = 0; i < 90; i++) {
       if (needsGlyph.get(i)) chosen[i] = null;
       if (glyphs[i] == null) continue;
+      if (trusted[i]) {
+        matches[i] = new float[90];
+        Arrays.fill(matches[i], -1);
+      }
       char current = before[i].piece;
       float[] byType = new float[Detector.LABELS.length()];
       int[] sameSideMatches = new int[byType.length];
@@ -70,13 +76,21 @@ final class BoardGlyphs {
                   : Character.toLowerCase(candidate);
         }
         int k = Detector.LABELS.indexOf(candidate);
-        float score = Math.max(glyphs[i].match(glyphs[j]), glyphs[j].match(glyphs[i]));
+        // A candidate can be eligible in just one direction. Only the bidirectional
+        // shape score is symmetric, so keep the side and label checks above.
+        float score = matches[j] == null ? -1 : matches[j][i];
+        if (score < 0) {
+          score = Math.max(glyphs[i].match(glyphs[j]), glyphs[j].match(glyphs[i]));
+          if (trusted[i]) matches[i][j] = score;
+        }
         byType[k] = Math.max(byType[k], score);
         if (sameSide && score > .93f) sameSideMatches[k]++;
         // Capture the shape relationship before either reader changes a label.
-        if (sameSide && trusted[i] && glyphs[i].sameFace(glyphs[j], score)) {
+        if (i < j && sameSide && trusted[i] && glyphs[i].sameFace(glyphs[j], score)) {
           if (peers[i] == null) peers[i] = new BitSet(90);
+          if (peers[j] == null) peers[j] = new BitSet(90);
           peers[i].set(j);
+          peers[j].set(i);
         }
       }
       int best = 0;

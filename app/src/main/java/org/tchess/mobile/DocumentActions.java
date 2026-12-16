@@ -813,23 +813,62 @@ final class DocumentActions {
     image(uri, null);
   }
 
+  private record ImageRead(Detector.Recognition result, Bitmap retry) {}
+
   void image(Uri uri, android.view.DragAndDropPermissions grant) {
     a.job(
         "正在本机识别棋盘",
         () -> {
           try {
+            long start = SystemClock.elapsedRealtime();
             if (detector == null) detector = new Detector(a);
             Bitmap bitmap = bitmap(uri);
+            boolean keep = false;
             try {
-              return detector.readForEditor(bitmap);
+              Detector.Recognition result = detector.readForEditor(bitmap, start);
+              keep = result.limited || result.partial && result.alternative == null
+                  && result.bookCorrection == null;
+              return new ImageRead(result, keep ? bitmap : null);
+            } catch (Detector.NoQuickResult expired) {
+              keep = true;
+              return new ImageRead(null, bitmap);
             } finally {
-              bitmap.recycle();
+              if (!keep) bitmap.recycle();
             }
           } finally {
             if (grant != null) grant.release();
           }
         },
-        this::chooseDiagram);
+        this::showImageRead);
+  }
+
+  // Retain the decoded pixels only for the lifetime of this prompt. A drag
+  // permission may already have expired by the time the user requests a retry.
+  private void showImageRead(ImageRead read) {
+    if (read.retry == null) {
+      chooseDiagram(read.result);
+      return;
+    }
+    AlertDialog.Builder dialog = new AlertDialog.Builder(a)
+        .setTitle("暂时无法确认棋局")
+        .setMessage("深入识别会尝试更多角度，可能需要几秒钟。")
+        .setNegativeButton("取消", (d, which) -> read.retry.recycle())
+        .setOnCancelListener(d -> read.retry.recycle())
+        .setPositiveButton("深入识别", (d, which) ->
+            a.job("正在深入识别棋盘", () -> {
+              try {
+                return detector.readInDepth(read.retry);
+              } finally {
+                read.retry.recycle();
+              }
+            }, this::chooseDiagram));
+    if (read.result != null)
+      dialog.setNeutralButton("手动补子", (d, which) -> {
+          read.retry.recycle();
+          a.enterEditor(read.result.board, read.result.redToMove(), read.result.review,
+              read.result.imageFlipped, true);
+        });
+    dialog.show();
   }
 
   void chooseDiagram(Detector.Recognition result) {

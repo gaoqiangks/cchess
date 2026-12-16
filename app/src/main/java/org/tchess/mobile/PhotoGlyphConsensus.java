@@ -13,14 +13,19 @@ final class PhotoGlyphConsensus {
 
     private PhotoGlyphConsensus() {}
 
+    static int referencePawns(char[] symbols) {
+        int pawns = 0;
+        for (char c : symbols) if (c == 'P') pawns++;
+        // We need two references and space for at least one more pawn.
+        return pawns >= 2 && pawns < 5 ? pawns : 0;
+    }
+
     static BitSet correct(int[] rgb, int width, int height, char[] symbols) {
         BitSet changed = new BitSet(90);
         if (width != 800 || height != 880 || rgb == null || rgb.length != width * height
                 || symbols == null || symbols.length != 90) return changed;
-        int pawns = 0;
-        for (char c : symbols) if (c == 'P') pawns++;
-        // Two reference discs plus a third piece of their kind are possible only for pawns.
-        if (pawns < 2 || pawns >= 5) return changed;
+        int pawns = referencePawns(symbols);
+        if (pawns == 0) return changed;
         List<Glyph> glyphs = new ArrayList<>();
         for (int i = 0; i < symbols.length; i++) {
             if ("KABNRCPEH".indexOf(symbols[i]) < 0) continue;
@@ -37,13 +42,18 @@ final class PhotoGlyphConsensus {
             if (g.symbol == 'K' || g.symbol == 'P') continue;
             double best = 0, second = 0, rival = 0;
             for (Glyph other : glyphs) {
-                if (g == other) continue;
+                if (other.symbol != 'P') continue;
                 double s = correlation(g,other);
-                if (other.symbol != 'P') rival = Math.max(rival,s);
-                else if (s > best) { second = best; best = s; }
+                if (s > best) { second = best; best = s; }
                 else second = Math.max(second,s);
             }
-            if (best >= .92 && second >= .90 && best-rival >= .10) changed.set(g.index);
+            if (best < .92 || second < .90) continue;
+            for (Glyph other : glyphs) {
+                if (g == other || other.symbol == 'P') continue;
+                rival = Math.max(rival,correlation(g,other));
+                if (best-rival < .10) break;
+            }
+            if (best-rival >= .10) changed.set(g.index);
         }
         if (pawns + changed.cardinality() > 5) changed.clear();
         for (int i=changed.nextSetBit(0); i>=0; i=changed.nextSetBit(i+1)) symbols[i]='P';

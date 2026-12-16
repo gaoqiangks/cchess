@@ -3,6 +3,7 @@ package org.tchess.mobile;
 import ai.onnxruntime.*;
 import android.content.Context;
 import android.graphics.*;
+import android.os.SystemClock;
 import java.io.*;
 import java.nio.*;
 import java.util.*;
@@ -29,9 +30,25 @@ final class Detector implements AutoCloseable {
   private final PhotographReader photographed;
   private final PhotoBoardRecovery photoRecovery;
   private final RakuXqPhotoReader rakuPhotograph;
+  // Elapsed time includes decoding. Leave room for an in-flight native inference,
+  // bitmap cleanup and delivering the result to the editor.
+  private static final long QUICK_MS = 1630;
+  private long deadlineMs = Long.MAX_VALUE;
+  private Recognition pendingDraft;
+
+  private static final class SearchExpired extends RuntimeException {}
+
+  private void checkpoint() {
+    if (deadlineMs != Long.MAX_VALUE && SystemClock.elapsedRealtime() >= deadlineMs)
+      throw new SearchExpired();
+  }
 
   Detector(Context ctx) throws Exception {
-    this(ctx, Math.min(3, Runtime.getRuntime().availableProcessors()));
+    this(ctx, inferenceThreads(Runtime.getRuntime().availableProcessors()));
+  }
+
+  static int inferenceThreads(int cores) {
+    return Math.max(1, Math.min(cores >= 6 ? 4 : 3, cores));
   }
 
   Detector(Context ctx, int intraOpThreads) throws Exception {
@@ -39,7 +56,7 @@ final class Detector implements AutoCloseable {
     threads = intraOpThreads;
     env = OrtEnvironment.getEnvironment();
     printedDiagrams = new PrintedDiagrams(context, env, threads);
-    photographed = new PhotographReader(context, env, threads);
+    photographed = new PhotographReader(context, env, threads, this::checkpoint);
     photoRecovery = new PhotoBoardRecovery(context, env, threads);
     rakuPhotograph = hasRakuPhotoWeights() ? new RakuXqPhotoReader(context, env, threads) : null;
   }
@@ -100,6 +117,7 @@ final class Detector implements AutoCloseable {
 
   // The returned coordinates always refer to the original bitmap, including for detail crops.
   private synchronized List<Box> detect(Bitmap image, Rect source) throws Exception {
+    checkpoint();
     int n = SIZE * SIZE;
     if (session == null) {
       File model = new File(context.getFilesDir(), "yolov11-v2.onnx");
@@ -192,6 +210,7 @@ final class Detector implements AutoCloseable {
     boolean sideBySide;
     boolean partial;
     boolean inferredGeneral;
+    boolean limited;
     PrintedGrid sourceGrid;
     Boolean lastMoveRedToMove;
     BitSet[] glyphPeers;
@@ -277,7 +296,31 @@ final class Detector implements AutoCloseable {
   }
 
   Recognition readForEditor(Bitmap image) throws Exception {
-    Recognition result = readPiecesForEditor(image);
+    return readForEditor(image, SystemClock.elapsedRealtime());
+  }
+
+  Recognition readForEditor(Bitmap image, long startMs) throws Exception {
+    return search(image, startMs + QUICK_MS);
+  }
+
+  Recognition readInDepth(Bitmap image) throws Exception {
+    return search(image, Long.MAX_VALUE);
+  }
+
+  private synchronized Recognition search(Bitmap image, long deadline) throws Exception {
+    deadlineMs = deadline;
+    Recognition result;
+    try {
+      checkpoint();
+      result = readPiecesForEditor(image);
+    } catch (SearchExpired expired) {
+      if (pendingDraft == null) throw new NoQuickResult();
+      result = pendingDraft;
+      result.limited = true;
+    } finally {
+      pendingDraft = null;
+      deadlineMs = Long.MAX_VALUE;
+    }
     PrintedGrid grid = result.sourceGrid;
     if (grid != null && result.legalTurns == 3 && !result.partial
         && result.alternative == null && result.bookCorrection == null) {
@@ -285,6 +328,10 @@ final class Detector implements AutoCloseable {
           TianTianMoveMarker.infer(image, result, grid.x, grid.y, grid.dx, grid.dy);
     }
     return result;
+  }
+
+  static final class NoQuickResult extends IllegalArgumentException {
+    NoQuickResult() { super("暂时无法确认棋盘，请裁剪图片或尝试深入识别"); }
   }
 
   private Recognition readPiecesForEditor(Bitmap image) throws Exception {
@@ -296,56 +343,93 @@ final class Detector implements AutoCloseable {
         android.util.Log.w("TChessRecognition", "Broadcast board check failed", e);
       }
     }
+    PhotoViews views = new PhotoViews(image);
     Recognition recovered = photoRecovery.read(image);
     if (recovered != null)
-      return recovered.partial ? completePhotograph(image, recovered) : recovered;
+      return recovered.partial ? completePhotograph(views, recovered) : recovered;
     Recognition printed = printedDiagrams.read(image);
     if (printed != null) {
       if (printed.inferredGeneral) return printed;
-      if (!printed.playable() && !digitalPalette(image) && PhotoPlanes.textured(image))
-        return completePhotograph(image, printed);
-      return crossCheckDigitalDiagram(image, printed);
+      if (!printed.playable() && !views.digital() && PhotoPlanes.textured(image))
+        return completePhotograph(views, printed);
+      return crossCheckDigitalDiagram(views, printed);
     }
     List<Box> full = detect(image);
+    boolean textured = PhotoPlanes.textured(image);
+    boolean photoInput = textured && !views.digital();
     IllegalArgumentException missing = null;
     Recognition initial = null;
     try {
-      initial = standard(image, full);
+      initial = standard(image, full, photoInput || views.digital() ? views : null);
     } catch (IllegalArgumentException e) {
       missing = e;
     }
     if (initial != null) {
-      if (initial.inferredGeneral) return initial;
-      initial = crossCheckDigitalDiagram(image, initial);
+      if (initial.inferredGeneral || views.verifiedCrop) return initial;
+      if (!initial.playable()) pendingDraft = initial;
+      initial = crossCheckDigitalDiagram(views, initial);
       if (initial.legalTurns != 0) {
-        if (initial.alternative == null && !digitalPalette(image) && PhotoPlanes.textured(image))
-          return completePhotograph(image, initial);
+        if (initial.alternative == null && photoInput)
+          return completePhotograph(views, initial);
         return initial;
       }
     }
     if (missing != null && missing.getMessage() != null && missing.getMessage().contains("多个棋盘"))
       throw missing;
     float aspect = (float) image.getWidth() / image.getHeight();
-    if (aspect > .4f && aspect < 3.2f && PhotoPlanes.textured(image)) {
+    if (aspect > .4f && aspect < 3.2f && textured) {
+      if (photoInput) {
+        Recognition agreed = views.agreement(initial);
+        if (agreed != null) return agreed;
+        if (deadlineMs != Long.MAX_VALUE) {
+          Recognition covered = views.coveredCorner(initial);
+          if (covered != null) return covered;
+        }
+        if (deadlineMs != Long.MAX_VALUE && views.results[0] != null
+            && views.results[0].boardConfidence >= .40f && views.results[0].partial) {
+          Recognition partial = completePhotograph(views, initial);
+          if (partial != null && (partial.partial || partial.playable())) return partial;
+        }
+      }
+      checkpoint();
+      // When the pose model found a whole board but cannot read several
+      // faces, spend the remaining time on the independent grid reader first.
+      RakuXqPhotoReader.Result pose = views.results[0];
+      boolean gridFirst = deadlineMs != Long.MAX_VALUE && pose != null
+          && pose.accepted && !pose.partial && pose.review.cardinality() > 2;
+      if (gridFirst) {
+        Recognition plane = photographed.read(image, initial);
+        if (plane != null && plane.playable()) return completePhotograph(views, plane);
+        if (plane != null && (initial == null || !oppositePalaces(initial.board))) {
+          initial = plane;
+          pendingDraft = initial;
+        }
+      }
       Recognition photo = full.isEmpty() ? null : photograph(image, full, initial);
       if (photo != null && (photo.inferredGeneral || photo.legalTurns != 0))
-        return completePhotograph(image, photo);
+        return completePhotograph(views, photo);
       if (initial == null || photo != null && oppositePalaces(photo.board)) initial = photo;
-      Recognition plane = photographed.read(image, initial);
+      if (initial != null) pendingDraft = initial;
+      checkpoint();
+      Recognition plane = gridFirst ? null : photographed.read(image, initial);
       if (plane != null
           && (plane.legalTurns != 0 || initial == null || !oppositePalaces(initial.board)))
         initial = plane;
-      initial = completePhotograph(image, initial);
+      initial = completePhotograph(views, initial);
     }
     if (initial != null) return initial;
     throw missing;
   }
 
-  private Recognition crossCheckDigitalDiagram(Bitmap image, Recognition previous) {
+  private Recognition crossCheckDigitalDiagram(PhotoViews views, Recognition previous) {
     if (rakuPhotograph == null || previous.alternative != null || previous.partial
-        || !digitalPalette(image)) return previous;
+        || !views.digital()) return previous;
     try {
-      return chooseDigitalDiagram(previous, rakuPhotograph.read(image));
+      if (!views.checkedDiagram) {
+        views.checkedDiagram = true;
+        views.diagram = rakuPhotograph.crossCheck(views.image, false, deadlineMs);
+      }
+      return chooseDigitalDiagram(previous, views.diagram);
     } catch (Exception e) {
       android.util.Log.w("TChessRecognition", "Digital diagram cross-check failed", e);
       return previous;
@@ -421,11 +505,183 @@ final class Detector implements AutoCloseable {
     return verified.playable() ? verified : previous;
   }
 
-  private Recognition completePhotograph(Bitmap image, Recognition previous) {
+  // A failed early check must not run the same pose and layout models again
+  // during fallback. Keep both hits and misses local to just this import.
+  private final class PhotoViews {
+    final Bitmap image;
+    private Boolean digital;
+    private boolean checkedDiagram;
+    private boolean verifiedCrop;
+    private RakuXqPhotoReader.Result diagram;
+    private final RakuXqPhotoReader.Result[] results = new RakuXqPhotoReader.Result[3];
+    private final boolean[] tried = new boolean[3];
+
+    PhotoViews(Bitmap image) { this.image = image; }
+
+    boolean digital() {
+      if (digital == null) digital = digitalPalette(image);
+      return digital;
+    }
+
+    RakuXqPhotoReader.Result read(int rotation) throws Exception {
+      if (!tried[rotation]) {
+        tried[rotation] = true;
+        // A flag on the first view calls for an independent second reading.
+        // Do not let a provisional material count end that search early.
+        boolean independent = rotation != 0 && results[0] != null && !results[0].review.isEmpty();
+        results[rotation] = rakuPhotograph.readPhotograph(image, rotation,
+            independent || pendingDraft == null ? null : pendingDraft.board, deadlineMs);
+      }
+      return results[rotation];
+    }
+
+    Recognition agreement(Recognition draft) {
+      if (rakuPhotograph == null || draft != null && (draft.partial || draft.inferredGeneral
+          || draft.alternative != null)) return null;
+      try {
+        RakuXqPhotoReader.Result first = checkedDiagram ? diagram : read(0);
+        if (!clearPhoto(first)) return null;
+        return agreedPhoto(draft, first, read(2));
+      } catch (Exception error) {
+        android.util.Log.w("TChessRecognition", "Two-view check failed", error);
+        return null;
+      }
+    }
+
+    Recognition coveredCorner(Recognition draft) {
+      try {
+        if (rakuPhotograph == null || !singleOcclusion(read(0))) return null;
+        return agreedOcclusion(draft, read(0), read(2));
+      } catch (Exception error) {
+        android.util.Log.w("TChessRecognition", "Occlusion check failed", error);
+        return null;
+      }
+    }
+
+    // A presenter or caption can overlap a couple of empty intersections.
+    // Retain a complete, playable close-up only if both photo readings agree
+    // with all of its labels and neither full-image box saw a hidden counter.
+    Recognition verifyInset(Box[] fine, Box[] broad) {
+      try {
+        RakuXqPhotoReader.Result first = read(0);
+        if (!minorOcclusion(first)) return null;
+        char[][] cells = Position.empty();
+        for (int i = 0; i < 90; i++) if (fine[i] != null) cells[i / 9][i % 9] = fine[i].piece;
+        Recognition local = oriented(cells, new BitSet());
+        if (!local.playable() || !Arrays.deepEquals(first.board, local.board)
+            || first.sourceFlipped != local.imageFlipped) return null;
+        RakuXqPhotoReader.Result second = read(2);
+        if (!minorOcclusion(second) || !first.unobserved.equals(second.unobserved)
+            || second.sourceFlipped != local.imageFlipped
+            || !Arrays.deepEquals(second.board, local.board)) return null;
+        for (int i = 0; i < 90; i++) {
+          if (!first.unobserved.get(i)) continue;
+          int source = local.imageFlipped ? 89 - i : i;
+          if (fine[source] != null || broad[source] != null) return null;
+        }
+        local.review.or(first.unobserved);
+        return local;
+      } catch (Exception error) {
+        android.util.Log.w("TChessRecognition", "Inset confirmation failed", error);
+        return null;
+      }
+    }
+  }
+
+  private static boolean minorOcclusion(RakuXqPhotoReader.Result view) {
+    return view != null && view.accepted && view.partial && view.sourceFlipped != null
+        && view.boardConfidence >= .4f && !view.unobserved.isEmpty()
+        && view.unobserved.cardinality() <= 2
+        && view.review.equals(view.unobserved);
+  }
+
+  private static boolean singleOcclusion(RakuXqPhotoReader.Result view) {
+    return view != null && view.accepted && view.partial && view.boardConfidence >= .40f
+        && view.sourceFlipped != null && view.unobserved.cardinality() == 1
+        && view.review.equals(view.unobserved);
+  }
+
+  // A hand can cover a corner completely. Keep the agreed visible pieces in
+  // the editor and explicitly flag that square instead of assuming it is empty.
+  static Recognition agreedOcclusion(Recognition draft, RakuXqPhotoReader.Result first,
+      RakuXqPhotoReader.Result second) {
+    if (!singleOcclusion(first) || !singleOcclusion(second)
+        || !first.unobserved.equals(second.unobserved)
+        || !first.sourceFlipped.equals(second.sourceFlipped)
+        || !Arrays.deepEquals(first.board, second.board)) return null;
+    int cell = first.unobserved.nextSetBit(0);
+    if (cell != 0 && cell != 8 && cell != 81 && cell != 89) return null;
+    if (draft != null && (draft.playable() || draft.partial || draft.alternative != null
+        || sharedPhotographGrid(draft.board, first.board)
+            && draft.board[cell / 9][cell % 9] != ' ')) return null;
+    Recognition agreed = confirmedPhotoDraft(draft, first, second);
+    if (agreed == null || agreed.legalTurns == 0) return null;
+    Recognition result = new Recognition(agreed.board, agreed.review, first.sourceFlipped);
+    result.partial = true;
+    return result;
+  }
+
+  private static boolean clearPhoto(RakuXqPhotoReader.Result view) {
+    return view != null && !view.partial && view.sourceFlipped != null && view.unobserved.isEmpty()
+        && view.review.cardinality() <= 2
+        && (view.boardConfidence >= .45f || view.accepted && view.boardConfidence >= .40f);
+  }
+
+  static Recognition agreedPhoto(Recognition draft, RakuXqPhotoReader.Result first,
+      RakuXqPhotoReader.Result second) {
+    if (!clearPhoto(first) || !clearPhoto(second) || !first.sourceFlipped.equals(second.sourceFlipped)
+        || !Arrays.deepEquals(first.board, second.board) || !oppositePalaces(first.board)) return null;
+    // A composed diagram can intentionally contain extra material. If the original
+    // reader also saw that exact layout, retain the draft and its validation error.
+    if (draft != null && first.review.isEmpty() && second.review.isEmpty()
+        && Arrays.deepEquals(first.board, draft.board)) return draft;
+    if (!first.accepted && !second.accepted) {
+      if (draft == null || !first.review.isEmpty() || !second.review.isEmpty()
+          || !sameMaterialGrid(draft.board, first.board)) return null;
+      Recognition composed = new Recognition(first.board, new BitSet(), draft.imageFlipped);
+      if (composed.playable()) return null;
+      for (int i = 0; i < 90; i++)
+        if (draft.board[i / 9][i % 9] != first.board[i / 9][i % 9]) composed.review.set(i);
+      return composed;
+    }
+    if ((!first.accepted || !second.accepted) && first.review.intersects(second.review)) return null;
+    BitSet review = (BitSet) first.review.clone();
+    review.or(second.review);
+    Recognition result = new Recognition(first.board, review, first.sourceFlipped);
+    if (draft != null && sharedPhotographGrid(draft.board, result.board)
+        && draft.imageFlipped == result.imageFlipped) {
+      result.sourceGrid = draft.sourceGrid;
+      for (int i = 0; i < 90; i++) {
+        if (draft.board[i / 9][i % 9] != result.board[i / 9][i % 9]) {
+          if (draft.confirmedByPeer(i, first) || draft.needsOverlayConfirmation(i, first)
+              || draft.needsOverlayConfirmation(i, second)) return null;
+          result.review.set(i);
+        }
+      }
+    }
+    return result.playable() ? result : null;
+  }
+
+  // Only compare readings of the same occupied intersections and armies.
+  // This does not authorize playing an illegal layout, even on full agreement.
+  static boolean sameMaterialGrid(char[][] prior, char[][] view) {
+    int differences = 0;
+    for (int i = 0; i < 90; i++) {
+      char a = prior[i / 9][i % 9], b = view[i / 9][i % 9];
+      if (a == b) continue;
+      if (a == ' ' || b == ' ' || Character.isUpperCase(a) != Character.isUpperCase(b)
+          || Character.toLowerCase(a) == 'k' || Character.toLowerCase(b) == 'k'
+          || ++differences > 2) return false;
+    }
+    return true;
+  }
+
+  private Recognition completePhotograph(PhotoViews views, Recognition previous) {
     if (rakuPhotograph == null || previous != null
         && (previous.alternative != null || previous.inferredGeneral)) return previous;
     try {
-      RakuXqPhotoReader.Result detected = rakuPhotograph.readPhotograph(image, 0);
+      RakuXqPhotoReader.Result detected = previous != null && previous.playable() && !views.tried[0]
+          ? rakuPhotograph.crossCheck(views.image, true, deadlineMs) : views.read(0);
       if (detected == null) return previous;
       RakuXqPhotoReader.Result second = null;
       if (previous != null && !previous.partial && detected.boardConfidence >= .45f) {
@@ -436,7 +692,7 @@ final class Detector implements AutoCloseable {
               && (detected.review.get(i) && !detected.matchingGlyphs.get(i)
                   || previous.needsOverlayConfirmation(i, detected))) needsSecondView = true;
         }
-        if (needsSecondView) second = rakuPhotograph.readPhotograph(image, 2);
+        if (needsSecondView) second = views.read(2);
         Recognition merged = mergePhotograph(previous, detected, second, aligned);
         if (merged != null) return merged;
       }
@@ -446,7 +702,7 @@ final class Detector implements AutoCloseable {
         if (result.playable()) return result;
       }
       if (detected.boardConfidence >= .40f) {
-        if (second == null) second = rakuPhotograph.readPhotograph(image, 2);
+        if (second == null) second = views.read(2);
         Recognition verified = confirmedPhotoDraft(previous, detected, second);
         if (verified != null) return verified;
         // A quarter-turn changes the inferred corners and the orientation of each
@@ -457,7 +713,7 @@ final class Detector implements AutoCloseable {
             if (detected.board[i / 9][i % 9] != second.board[i / 9][i % 9]) differences++;
           }
           if (differences > 0 && differences <= 2) {
-            RakuXqPhotoReader.Result sideways = rakuPhotograph.readPhotograph(image, 1);
+            RakuXqPhotoReader.Result sideways = views.read(1);
             verified = confirmedPhotoDraft(previous, detected, sideways);
             if (verified != null) return verified;
           }
@@ -584,6 +840,7 @@ final class Detector implements AutoCloseable {
     int bestAngle = 0, discAngle = 0;
     try {
       for (float[] plane : planes) {
+        checkpoint();
         Bitmap flat = plane == null ? image : PhotoPlanes.flatten(image, plane);
         if (flat == null) continue;
         try {
@@ -641,7 +898,7 @@ final class Detector implements AutoCloseable {
         int count = 0;
         if (disks != null) for (Box disk : disks) if (disk != null) count++;
         if (count >= Math.max(5, previousCount - 1)) {
-          if (rotatedPieces == null) rotatedPieces = new RotatedPieces(context, env, threads);
+          if (rotatedPieces == null) rotatedPieces = new RotatedPieces(context, env, threads, this::checkpoint);
           BitSet review = PhysicalDiagram.covered(discsBitmap, b, disks);
           char[][] pieces = rotatedPieces.read(discsBitmap, disks, review);
           if (pieces != null) {
@@ -808,6 +1065,10 @@ final class Detector implements AutoCloseable {
   }
 
   private Recognition standard(Bitmap image, List<Box> full) throws Exception {
+    return standard(image, full, null);
+  }
+
+  private Recognition standard(Bitmap image, List<Box> full, PhotoViews views) throws Exception {
     Box first = findBoard(full, null);
     if (first == null) {
       List<Box> inset = findInset(image);
@@ -817,10 +1078,14 @@ final class Detector implements AutoCloseable {
       }
     }
     if (first == null) throw new IllegalArgumentException("未找到完整棋盘，请选择含完整棋盘的清晰图片");
-    int l = Math.max(0, (int) Math.floor(first.cx - first.w * .595)),
-        t = Math.max(0, (int) Math.floor(first.cy - first.h * .585));
-    int r = Math.min(image.getWidth(), (int) Math.ceil(first.cx + first.w * .595)),
-        b = Math.min(image.getHeight(), (int) Math.ceil(first.cy + first.h * .585));
+    // On small video insets the coarse box often clips the outer ranks.
+    boolean small = first.score >= .85f
+        && first.w * first.h < .25 * image.getWidth() * image.getHeight();
+    double padX = small ? .70 : .595, padY = small ? .70 : .585;
+    int l = Math.max(0, (int) Math.floor(first.cx - first.w * padX)),
+        t = Math.max(0, (int) Math.floor(first.cy - first.h * padY));
+    int r = Math.min(image.getWidth(), (int) Math.ceil(first.cx + first.w * padX)),
+        b = Math.min(image.getHeight(), (int) Math.ceil(first.cy + first.h * padY));
     if (r - l < 10 || b - t < 10) throw new IllegalArgumentException("棋盘区域太小");
     float scale = 640f / Math.max(r - l, b - t);
     int w = Math.max(1, Math.round((r - l) * scale)), h = Math.max(1, Math.round((b - t) * scale));
@@ -844,6 +1109,16 @@ final class Detector implements AutoCloseable {
       PrintedGrid sourceGrid = PrintedGrid.fromBox(board, l, t, sx, sy);
       Box[] a = squares(broad, board), z = squares(fine, board);
       clean = OverlayFilter.withoutArrows(crop, Math.min(board.w / 8, board.h / 9));
+      if (small && views != null && rakuPhotograph != null && clean == null) {
+        PhotoViews inset = new PhotoViews(crop);
+        Recognition local = inset.agreement(null);
+        if (local == null) local = inset.verifyInset(z, a);
+        if (local != null) {
+          views.verifiedCrop = true;
+          local.sourceGrid = sourceGrid;
+          return local;
+        }
+      }
       Box[] cleaned = clean == null ? null : squares(detect(clean), board);
       char[][] position = Position.empty();
       BitSet review = new BitSet(90);
@@ -855,6 +1130,25 @@ final class Detector implements AutoCloseable {
       for (int i = 0; i < 90; i++) {
         Box third = cleaned == null ? null : cleaned[i];
         recognised[i] = choose(a[i], z[i], third);
+      }
+      if (views != null && !views.digital() && clean == null) {
+        char[][] rough = Position.empty();
+        for (int i = 0; i < 90; i++)
+          if (recognised[i] != null) rough[i / 9][i % 9] = recognised[i].piece;
+        Recognition prior = oriented(rough, new BitSet());
+        if (!prior.playable()) {
+          if (oppositePalaces(prior.board)) pendingDraft = prior;
+          prior.sourceGrid = sourceGrid;
+          // On long screenshots the controls and spare pieces below the board
+          // can confuse the pose model. Check the isolated board first.
+          boolean isolated = !small && pendingDraft != null
+              && image.getHeight() > image.getWidth() * 1.6f && first.score >= .85f;
+          Recognition agreed = (isolated ? new PhotoViews(crop) : views).agreement(prior);
+          if (agreed != null) {
+            views.verifiedCrop = isolated;
+            return agreed;
+          }
+        }
       }
       if (refined != null || visibleGrid(crop, board)) {
         glyphPeers = readDetails(image, board, l, t, sx, sy, a, z, cleaned, recognised,
@@ -946,11 +1240,15 @@ final class Detector implements AutoCloseable {
         }
       }
       if (unreadable || incomplete) {
+        if (views != null && rejected == 0) {
+          Recognition agreed = views.agreement(null);
+          if (agreed != null) return agreed;
+        }
         int occupied = 0;
         if (discs != null) for (Box disc : discs) if (disc != null) occupied++;
         char[][] physical = null;
         if (discs != null && (unreadable || occupied >= pieces - rejected + 2)) {
-          if (rotatedPieces == null) rotatedPieces = new RotatedPieces(context, env, threads);
+          if (rotatedPieces == null) rotatedPieces = new RotatedPieces(context, env, threads, this::checkpoint);
           BitSet uncertain = PhysicalDiagram.covered(image, first, discs);
           physical = rotatedPieces.read(image, discs, uncertain);
           if (physical != null) {
@@ -966,6 +1264,17 @@ final class Detector implements AutoCloseable {
       base.glyphPeers = glyphPeers;
       base.overlayConflicts = overlayConflicts;
       if (base.legalTurns != 0) return base;
+      if (views != null) {
+        pendingDraft = base;
+        // A verified digital correction can make the position legal without
+        // running multi-angle OCR on every copy of an over-represented piece.
+        if (views.digital()) {
+          Recognition corrected = crossCheckDigitalDiagram(views, base);
+          if (corrected.playable()) return corrected;
+        }
+        Recognition agreed = views.agreement(base);
+        if (agreed != null) return agreed;
+      }
       Box[] original = new Box[90];
       for (int i = 0; i < 90; i++) {
         Box v = recognised[i];
@@ -1066,6 +1375,7 @@ final class Detector implements AutoCloseable {
 
   private Recognition refineDiscs(Bitmap image, Box[] disks, Recognition initial) throws Exception {
     if (initial.legalTurns != 0) return initial;
+    checkpoint();
     float[][] scores = new float[90][LayoutCandidates.LABELS.length()];
     int[] validCounts = new int[15];
     for (int sq = 0; sq < 90; sq++) {
@@ -1087,7 +1397,7 @@ final class Detector implements AutoCloseable {
       if (disk == null
           || !havePalaces
           || Position.canStand(p, sq) && validCounts[k] <= Position.materialLimit(p)) continue;
-      if (rotatedPieces == null) rotatedPieces = new RotatedPieces(context, env, threads);
+      if (rotatedPieces == null) rotatedPieces = new RotatedPieces(context, env, threads, this::checkpoint);
       rotatedPieces.alternatives(image, disk, p, scores[i]);
     }
     return LayoutCandidates.resolve(scores, initial);
@@ -1148,6 +1458,36 @@ final class Detector implements AutoCloseable {
     return count >= 4 && red && black && maxX - minX >= 2 && maxY - minY >= 3;
   }
 
+  private static boolean hasBothGenerals(Box[] chosen) {
+    int red = 0, black = 0;
+    for (Box box : chosen) {
+      if (box == null) continue;
+      if (box.piece == 'K') red++;
+      if (box.piece == 'k') black++;
+    }
+    return red == 1 && black == 1;
+  }
+
+  // Require agreement on empty intersections too. Retain both overlapping crops
+  // at the centre file and all four for sparse or obscured positions.
+  static int detailQuadrants(Box[] broad, Box[] fine, Box[] chosen) {
+    if (!hasBothGenerals(chosen)) return 15;
+    int count = 0, mask = 0;
+    for (int i = 0; i < 90; i++) {
+      if (broad[i] == null && fine[i] == null && chosen[i] == null) continue;
+      if (chosen[i] != null) count++;
+      if (!agrees(broad[i], fine[i]) || !agrees(broad[i], chosen[i])
+          || Math.min(broad[i].score, fine[i].score) < .72f
+          || impossibleElephant(chosen[i], i)) {
+        int x = i % 9, y = i / 9;
+        int columns = x < 4 ? 1 : x > 4 ? 2 : 3;
+        if (y <= 5) mask |= columns;
+        if (y >= 4) mask |= columns << 2;
+      }
+    }
+    return count < 4 ? 15 : mask;
+  }
+
   private BitSet[] readDetails(
       Bitmap image,
       Box grid,
@@ -1165,7 +1505,10 @@ final class Detector implements AutoCloseable {
     Box[] detail = new Box[90];
     Box[][] closeKnights = new Box[4][90], widerKnights = new Box[4][90];
     int[] tile = new int[90];
+    int mask = clean == null ? detailQuadrants(broad, fine, chosen) : 15;
     for (int quadrant = 0; quadrant < 4; quadrant++) {
+      if ((mask & (1 << quadrant)) == 0) continue;
+      checkpoint();
       Box[] close = detailSquares(image, original, quadrant, .72f, closeKnights[quadrant]);
       for (int i = 0; i < 90; i++) {
         if (close[i] != null && (detail[i] == null || close[i].score > detail[i].score)) {

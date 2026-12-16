@@ -157,8 +157,12 @@ final class PrintedDiagrams implements AutoCloseable {
     // and balance the pale ink against the local page colour before combining their evidence.
     boolean woodcut = woodcutEvidence(raw);
     if (woodcut) {
-      float[] reversed = forward(reverse(modelInput)), normalized = ink(modelInput);
-      float[] enhanced = forward(normalized), back = forward(reverse(normalized));
+      float[] flipped = new float[modelInput.length];
+      reverse(modelInput, flipped);
+      float[] reversed = forward(flipped), normalized = ink(modelInput);
+      float[] enhanced = forward(normalized);
+      reverse(normalized, flipped);
+      float[] back = forward(flipped);
       for (int j = 0; j < raw.length; j++)
         raw[j] = .32f * (raw[j] + reversed[j]) + .18f * (enhanced[j] + back[j]);
     }
@@ -203,11 +207,9 @@ final class PrintedDiagrams implements AutoCloseable {
     return paper >= 25 && pieces >= 2;
   }
 
-  private static float[] reverse(float[] data) {
-    float[] out = new float[data.length];
+  private static void reverse(float[] data, float[] out) {
     for (int i = 0; i < data.length; i += AREA)
       for (int j = 0; j < AREA; j++) out[i + j] = data[i + AREA - 1 - j];
-    return out;
   }
 
   private static float[] ink(float[] input) {
@@ -368,7 +370,17 @@ final class PrintedDiagrams implements AutoCloseable {
     int[] pixels = new int[w * h];
     src.getPixels(pixels, 0, w, left, top, w, h);
     float[] result = new float[90 * AREA * 3];
-    for (int j = 0; j < 90; j++)
+    int[] col = new int[SIDE], next = new int[SIDE];
+    float[] fraction = new float[SIDE];
+    for (int j = 0; j < 90; j++) {
+      // Every row of this tile uses exactly the same horizontal interpolation.
+      for (int u = 0; u < SIDE; u++) {
+        float x = Math.max(0,
+            Math.min(w - 1, g.x[j] - left + (u / (float) (SIDE - 1) - .5f) * 1.04f * g.dx));
+        col[u] = (int) x;
+        next[u] = Math.min(w - 1, col[u] + 1);
+        fraction[u] = x - col[u];
+      }
       for (int v = 0; v < SIDE; v++) {
         float y =
             Math.max(
@@ -376,12 +388,8 @@ final class PrintedDiagrams implements AutoCloseable {
         int iy = (int) y, y1 = Math.min(h - 1, iy + 1);
         float fy = y - iy;
         for (int u = 0; u < SIDE; u++) {
-          float x =
-              Math.max(
-                  0,
-                  Math.min(w - 1, g.x[j] - left + (u / (float) (SIDE - 1) - .5f) * 1.04f * g.dx));
-          int ix = (int) x, x1 = Math.min(w - 1, ix + 1);
-          float fx = x - ix;
+          int ix = col[u], x1 = next[u];
+          float fx = fraction[u];
           int ul = pixels[iy * w + ix],
               ur = pixels[iy * w + x1],
               ll = pixels[y1 * w + ix],
@@ -394,6 +402,7 @@ final class PrintedDiagrams implements AutoCloseable {
           }
         }
       }
+    }
     return result;
   }
 

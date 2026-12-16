@@ -11,6 +11,128 @@ public class PhotoReconciliationTest extends InstrumentationTestCase {
     return new RakuXqPhotoReader.Result(board, flags, false, true, false, .90f);
   }
 
+  public void testThreadBudgetAndCloseUpRegions() {
+    assertEquals(1, Detector.inferenceThreads(1));
+    assertEquals(3, Detector.inferenceThreads(4));
+    assertEquals(4, Detector.inferenceThreads(6));
+    assertEquals(4, Detector.inferenceThreads(16));
+    Detector.Box[] a = new Detector.Box[90];
+    for (int i : new int[] {4, 12, 71, 85}) {
+      char piece = i == 4 ? 'k' : i == 85 ? 'K' : 'P';
+      a[i] = new Detector.Box(piece, 0, 0, 20, 20, .96f);
+    }
+    Detector.Box[] b = a.clone();
+    assertEquals(0, Detector.detailQuadrants(a, b, a));
+    b[71] = null;
+    assertEquals(8, Detector.detailQuadrants(a, b, a));
+    b[12] = new Detector.Box('P', 0, 0, 20, 20, .5f);
+    assertEquals(9, Detector.detailQuadrants(a, b, a));
+    b[40] = a[71];
+    assertEquals(15, Detector.detailQuadrants(a, b, a));
+    a[4] = null;
+    assertEquals(15, Detector.detailQuadrants(a, a, a));
+  }
+
+  public void testPhotoAgreementRequiresCompleteMatchingBoardsAndOrientation() {
+    char[][] board = Position.parse(FEN).cells;
+    RakuXqPhotoReader.Result first = view(board, new BitSet());
+    RakuXqPhotoReader.Result second = view(Position.copy(board), new BitSet());
+    first.sourceFlipped = true;
+    assertNull(Detector.agreedPhoto(null, first, second));
+    second.sourceFlipped = false;
+    assertNull(Detector.agreedPhoto(null, first, second));
+    second.sourceFlipped = true;
+    first.review.set(KNIGHT);
+    Detector.Recognition result = Detector.agreedPhoto(null, first, second);
+    assertTrue(result.imageFlipped);
+    assertTrue(result.playable());
+    assertTrue(result.review.get(KNIGHT));
+    second.unobserved.set(KNIGHT);
+    assertNull(Detector.agreedPhoto(null, first, second));
+    second.unobserved.clear();
+    second.board[2][8] = ' ';
+    assertNull(Detector.agreedPhoto(null, first, second));
+  }
+
+  public void testAgreementCanRetainButNeverAutoPlayExtraMaterial() {
+    char[][] board = Position.parse(FEN).cells;
+    board[5][1] = 'R';
+    board[5][2] = 'R';
+    Detector.Recognition draft = new Detector.Recognition(board, new BitSet(), false);
+    assertFalse(draft.playable());
+    RakuXqPhotoReader.Result first = view(board, new BitSet());
+    RakuXqPhotoReader.Result second = view(Position.copy(board), new BitSet());
+    first.sourceFlipped = second.sourceFlipped = false;
+    assertNull(Detector.agreedPhoto(null, first, second));
+    assertSame(draft, Detector.agreedPhoto(draft, first, second));
+  }
+
+  public void testSameCoveredCornerMustRemainAnEditableDraft() {
+    char[][] board = Position.parse(FEN).cells;
+    BitSet unknown = new BitSet();
+    unknown.set(89);
+    RakuXqPhotoReader.Result first =
+        new RakuXqPhotoReader.Result(board, unknown, false, true, true, .51f);
+    RakuXqPhotoReader.Result second =
+        new RakuXqPhotoReader.Result(Position.copy(board), unknown, false, true, true, .53f);
+    first.sourceFlipped = second.sourceFlipped = true;
+    first.unobserved.set(89);
+    second.unobserved.set(89);
+    Detector.Recognition draft = Detector.agreedOcclusion(null, first, second);
+    assertTrue(draft.imageFlipped);
+    assertTrue(draft.partial);
+    assertTrue(draft.review.get(89));
+    assertFalse(draft.playable());
+    assertNull(Detector.agreedOcclusion(new Detector.Recognition(board, new BitSet(), true),
+        first, second));
+    second.unobserved.flip(89);
+    second.unobserved.set(81);
+    assertNull(Detector.agreedOcclusion(null, first, second));
+  }
+
+  public void testConfirmedExtraRookOverridesOneWrongGlyphButRemainsIllegal() {
+    char[][] original = Position.parse(
+        "4kaR2/4aRR2/2P1b4/p3p3p/6p2/1r7/P3P1C2/1C2B1C2/4A1r2/2BAK3c").cells;
+    char[][] mistaken = Position.copy(original);
+    mistaken[0][6] = 'P';
+    Detector.Recognition prior = new Detector.Recognition(mistaken, new BitSet(), false);
+    RakuXqPhotoReader.Result first =
+        new RakuXqPhotoReader.Result(original, new BitSet(), false, false, false, .6f);
+    RakuXqPhotoReader.Result second =
+        new RakuXqPhotoReader.Result(Position.copy(original), new BitSet(), false, false, false, .6f);
+    first.sourceFlipped = second.sourceFlipped = false;
+    Detector.Recognition result = Detector.agreedPhoto(prior, first, second);
+    assertNotNull(result);
+    assertFalse(result.playable());
+    assertEquals('R', result.board[0][6]);
+    assertTrue(result.review.get(6));
+    assertEquals('P', mistaken[0][6]);
+    mistaken[0][6] = 'p';
+    assertNull(Detector.agreedPhoto(prior, first, second));
+    mistaken[0][6] = ' ';
+    assertNull(Detector.agreedPhoto(prior, first, second));
+  }
+
+  public void testExpiredImportDoesNotAffectRetryOrNextImage() throws Exception {
+    try (Detector detector = new Detector(getInstrumentation().getTargetContext());
+        java.io.InputStream stream = getInstrumentation().getContext().getAssets()
+            .open("tchess-v2-start.png")) {
+      android.graphics.Bitmap image = android.graphics.BitmapFactory.decodeStream(stream);
+      try {
+        try {
+          detector.readForEditor(image, android.os.SystemClock.elapsedRealtime() - 2000);
+          fail("An expired import should not start another model");
+        } catch (Detector.NoQuickResult expected) {
+          assertFalse(image.isRecycled());
+        }
+        assertTrue(detector.readInDepth(image).playable());
+        assertTrue(detector.readForEditor(image).playable());
+      } finally {
+        image.recycle();
+      }
+    }
+  }
+
   public void testRecoversMissedKnightAndLeavesOriginalUntouched() {
     char[][] complete = Position.parse(FEN).cells;
     char[][] missed = Position.copy(complete);

@@ -18,6 +18,20 @@ public class PrintedDiagramsTest extends InstrumentationTestCase {
     values[offset + ".kabrncpKABRNCP".indexOf(p)] = logit;
   }
 
+  public void testWarmPaperThresholdIncludesLastSample() {
+    Bitmap page = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888);
+    try {
+      page.eraseColor(Color.rgb(204, 188, 170));
+      // 507 of the 576 samples must be warm, including the last one here.
+      for (int i = 0; i < 69; i++) page.setPixel(i % 24, i / 24, Color.WHITE);
+      assertTrue(AncientBookBoards.warmPaper(page));
+      page.setPixel(23, 23, Color.WHITE);
+      assertFalse(AncientBookBoards.warmPaper(page));
+    } finally {
+      page.recycle();
+    }
+  }
+
   public void testPrintedGridFindsRanksWhenRiverIsWider() {
     Bitmap im = Bitmap.createBitmap(470, 535, Bitmap.Config.ARGB_8888);
     try {

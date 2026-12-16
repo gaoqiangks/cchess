@@ -4,19 +4,28 @@ import ai.onnxruntime.*;
 import android.content.Context;
 import android.graphics.*;
 import java.io.File;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.*;
 
 /** Locates the board plane, tests its two possible axes, then rereads all 90 intersections. */
 final class PhotographReader implements AutoCloseable {
   private static final int MAP = 40, TILE = 48, AREA = TILE * TILE, STEP = 60;
+  private static final int[][] ROTATIONS = rotations();
   private static final float[] DEST = {30, 30, 510, 30, 510, 570, 30, 570};
   private final Context context;
   private final OrtEnvironment env;
   private final int threads;
   private OrtSession plane, faces;
+  private final Runnable checkpoint;
 
   PhotographReader(Context c, OrtEnvironment env, int threads) {
+    this(c, env, threads, () -> {});
+  }
+
+  PhotographReader(Context c, OrtEnvironment env, int threads, Runnable checkpoint) {
+    this.checkpoint = checkpoint;
     context = c;
     this.env = env;
     this.threads = threads;
@@ -31,10 +40,11 @@ final class PhotographReader implements AutoCloseable {
     }
   }
 
-  private float[] forward(OrtSession model, String name, float[] rgb, int count, int size)
+  private float[] forward(OrtSession model, String name, FloatBuffer rgb, int count, int size)
       throws Exception {
+    checkpoint.run();
     try (OnnxTensor tensor =
-            OnnxTensor.createTensor(env, FloatBuffer.wrap(rgb), new long[] {count, 3, size, size});
+            OnnxTensor.createTensor(env, rgb, new long[] {count, 3, size, size});
         OrtSession.Result result = model.run(Collections.singletonMap(name, tensor))) {
       FloatBuffer values = ((OnnxTensor) result.get(0)).getFloatBuffer();
       float[] data = new float[values.remaining()];
@@ -77,7 +87,7 @@ final class PhotographReader implements AutoCloseable {
     for (int c = 0; c < 3; c++)
       for (int i = 0; i < pixels.length; i++)
         rgb[c * pixels.length + i] = (pixels[i] >> (16 - 8 * c) & 255) / 255f;
-    float[] hm = forward(plane, "image", rgb, 1, size);
+    float[] hm = forward(plane, "image", FloatBuffer.wrap(rgb), 1, size);
     int n = MAP * MAP;
     boolean[] used = new boolean[n];
     int[] best = new int[0], queue = new int[n];
@@ -178,6 +188,7 @@ final class PhotographReader implements AutoCloseable {
             Math.min(image.getWidth(), (int) Math.ceil(r + padX)),
             Math.min(image.getHeight(), (int) Math.ceil(b + padY)));
     if (crop.width() < 65 || crop.height() < 65) return first;
+    if (crop.width() == image.getWidth() && crop.height() == image.getHeight()) return first;
     Plane second = locate(image, crop);
     if (second != null && second.area > .18f && second.confidence > .26f) {
       double min = Math.hypot(r - l, b - t) * .19 * 4;
@@ -239,10 +250,10 @@ final class PhotographReader implements AutoCloseable {
             tiles[(i * 3 + c) * AREA + y * TILE + x] = (top * (1 - fy) + bot * fy) / 255f;
           }
         }
-    float[][] p = classify(tiles, 90);
+    float[] centered = new float[tiles.length];
+    float[][] p = classify(tiles, centered, 90);
     // Real discs often sit several pixels off the printed intersection. Reread only visible
     // discs with a measured rim, rather than assuming their centres coincide with the grid.
-    float[] centered = new float[tiles.length];
     int[] indices = new int[90];
     int count = 0;
     for (int i = 0; i < 90; i++) {
@@ -252,7 +263,7 @@ final class PhotographReader implements AutoCloseable {
       indices[count++] = i;
     }
     if (count > 0) {
-      float[][] extra = classify(Arrays.copyOf(centered, count * 3 * AREA), count);
+      float[][] extra = classify(centered, tiles, count);
       for (int s = 0; s < count; s++)
         for (int k = 0; k < 15; k++)
           p[indices[s]][k] = .18f * p[indices[s]][k] + .82f * extra[s][k];
@@ -260,24 +271,37 @@ final class PhotographReader implements AutoCloseable {
     return p;
   }
 
-  private float[][] classify(float[] tiles, int count) throws Exception {
+  private static int[][] rotations() {
+    // For each output position, find its source in the original, unrotated tile.
+    int[][] indices = new int[3][AREA];
+    for (int i = 0; i < AREA; i++) {
+      int dest = i;
+      for (int[] rotation : indices) {
+        dest = (TILE - 1 - dest % TILE) * TILE + dest / TILE;
+        rotation[dest] = i;
+      }
+    }
+    return indices;
+  }
+
+  private float[][] classify(float[] tiles, float[] scratch, int count) throws Exception {
     float[][] p = new float[count][15];
-    float[] turn = new float[tiles.length];
-    // Preserve the unrotated tiles for the subsequent rim fit.
-    tiles = tiles.clone();
+    int length = count * 3 * AREA;
+    FloatBuffer input = ByteBuffer.allocateDirect(length * Float.BYTES)
+        .order(ByteOrder.nativeOrder()).asFloatBuffer();
     for (int k = 0; k < 4; k++) {
-      float[] out = forward(faces, "faces", tiles, count, TILE);
+      // Preserve the unrotated tiles until the rim fit is complete.
+      if (k > 0) {
+        int[] rotation = ROTATIONS[k - 1];
+        for (int base = 0; base < length; base += AREA)
+          for (int i = 0; i < AREA; i++) scratch[base + i] = tiles[base + rotation[i]];
+      }
+      input.clear();
+      input.put(k == 0 ? tiles : scratch, 0, length);
+      input.flip();
+      float[] out = forward(faces, "faces", input, count, TILE);
       for (int i = 0; i < count; i++)
         for (int c = 0; c < 15; c++) p[i][c] += .25f * out[15 * i + c];
-      if (k < 3) {
-        for (int i = 0; i < tiles.length; i += AREA)
-          for (int y = 0; y < TILE; y++)
-            for (int x = 0; x < TILE; x++)
-              turn[i + (TILE - 1 - x) * TILE + y] = tiles[i + y * TILE + x];
-        float[] tmp = tiles;
-        tiles = turn;
-        turn = tmp;
-      }
     }
     for (float[] row : p) {
       float max = row[0], sum = 0;
@@ -415,6 +439,7 @@ final class PhotographReader implements AutoCloseable {
     // Corners may be lost against a player's hand or the table. The same detector can recover
     // another contour with the image turned; restore each proposal to the source coordinates.
     for (int turn : new int[] {2, 1, 3}) {
+      checkpoint.run();
       Matrix m = new Matrix();
       m.setRotate(90 * turn);
       Bitmap rotated =
@@ -455,6 +480,7 @@ final class PhotographReader implements AutoCloseable {
     Reading best = null, legal = null;
     int tested = 0;
     for (PhotographGrid grid : grids) {
+      checkpoint.run();
       if (tested++ >= limit || grid.strength < grids.get(0).strength * .60f) break;
       BitSet rims = new BitSet(90);
       float[][] p = scores(image, grid.corners, rims);

@@ -4,6 +4,8 @@ import ai.onnxruntime.*;
 import android.content.Context;
 import android.graphics.*;
 import java.io.File;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.*;
 
@@ -13,15 +15,22 @@ import java.util.*;
  */
 final class RotatedPieces implements AutoCloseable {
   private static final int FACE = 112, SIDE = 48, BATCH = 12;
+  private static final int[] ORDER = readingOrder();
   private static final String MODEL = "ch_PP-OCRv3_rec_infer.onnx";
   private static final String TYPES = "nrcpkab";
   private static final String[] GLYPHS = {"馬马傌", "車车俥", "炮砲包", "卒兵", "將将帥帅", "士仕", "象相"};
   private final OrtEnvironment env;
   private final OrtSession session;
   private final String input;
+  private final Runnable checkpoint;
   private final int[][] indices = new int[GLYPHS.length][];
 
   RotatedPieces(Context ctx, OrtEnvironment env, int threads) throws Exception {
+    this(ctx, env, threads, () -> {});
+  }
+
+  RotatedPieces(Context ctx, OrtEnvironment env, int threads, Runnable checkpoint) throws Exception {
+    this.checkpoint = checkpoint;
     this.env = env;
     File model = new File(ctx.getFilesDir(), MODEL);
     Detector.unpack(ctx, "model/" + MODEL, model);
@@ -49,14 +58,42 @@ final class RotatedPieces implements AutoCloseable {
     }
   }
 
+  private static int[] readingOrder() {
+    int[] order = new int[90];
+    int palace = 0, other = 18;
+    for (int i = 0; i < 90; i++) {
+      boolean inside = i % 9 >= 3 && i % 9 <= 5 && (i / 9 <= 2 || i / 9 >= 7);
+      order[inside ? palace++ : other++] = i;
+    }
+    return order;
+  }
+
   char[][] read(Bitmap image, Detector.Box[] disks, BitSet review) throws OrtException {
+    // A successful reading needs exactly one general in each palace, in either orientation.
+    boolean upper = false, lower = false;
+    for (int i = 0; i < 9; i++) {
+      upper |= disks[ORDER[i]] != null;
+      lower |= disks[ORDER[9 + i]] != null;
+    }
+    if (!upper || !lower) return null;
+    try (Batch batch = new Batch()) {
+      return read(image, disks, review, batch);
+    }
+  }
+
+  private char[][] read(Bitmap image, Detector.Box[] disks, BitSet review, Batch batch)
+      throws OrtException {
     char[][] board = Position.empty();
     int redKing = -1, blackKing = -1;
-    for (int i = 0; i < 90; i++) {
+    for (int step = 0; step < ORDER.length; step++) {
+      // After the upper palace there must be precisely one general, of either colour.
+      if (step == 9 && (redKing < 0) == (blackKing < 0)) return null;
+      if (step == 18 && (redKing < 0 || blackKing < 0)) return null;
+      int i = ORDER[step];
       Detector.Box disk = disks[i];
       if (disk == null) continue;
       Face face = new Face(image, disk, 1);
-      float[] scores = face.ink == null ? new float[TYPES.length()] : classify(face.ink);
+      float[] scores = face.ink == null ? new float[TYPES.length()] : classify(face.ink, batch);
       int best = 0;
       float second = 0;
       for (int j = 1; j < scores.length; j++) {
@@ -74,7 +111,7 @@ final class RotatedPieces implements AutoCloseable {
         float[] core = face.ink.clone();
         for (int j = 0; j < core.length; j++)
           core[j] = Math.max(0, Math.min(1, (core[j] - .35f) / .5f));
-        float[] extra = classify(core);
+        float[] extra = classify(core, batch);
         float rival = 0;
         for (int j = 0; j < extra.length; j++) if (j != best) rival = Math.max(rival, extra[j]);
         if (extra[best] >= .055f && extra[best] > rival * 1.8f) weak = false;
@@ -87,7 +124,7 @@ final class RotatedPieces implements AutoCloseable {
         for (float scale : new float[] {.90f, 1.10f}) {
           Face alternate = new Face(image, disk, scale);
           if (alternate.ink == null) continue;
-          float[] extra = classify(alternate.ink);
+          float[] extra = classify(alternate.ink, batch);
           int top = 0;
           for (int j = 0; j < extra.length; j++) {
             sum[j] += extra[j];
@@ -117,7 +154,7 @@ final class RotatedPieces implements AutoCloseable {
       piece = red ? Character.toUpperCase(piece) : piece;
       board[i / 9][i % 9] = piece;
       if (Character.toLowerCase(piece) == 'k') {
-        if (i % 9 < 3 || i % 9 > 5 || i / 9 > 2 && i / 9 < 7) return null;
+        if (step >= 18) return null;
         if (red) {
           if (redKing >= 0) return null;
           redKing = i;
@@ -136,12 +173,14 @@ final class RotatedPieces implements AutoCloseable {
       throws OrtException {
     float[] accumulated = new float[TYPES.length()];
     int samples = 0;
-    for (float scale : new float[] {1f, .88f, 1.12f}) {
-      Face face = new Face(image, disk, scale);
-      if (face.ink == null) continue;
-      float[] scores = classify(face.ink);
-      for (int k = 0; k < scores.length; k++) accumulated[k] += scores[k];
-      samples++;
+    try (Batch batch = new Batch()) {
+      for (float scale : new float[] {1f, .88f, 1.12f}) {
+        Face face = new Face(image, disk, scale);
+        if (face.ink == null) continue;
+        float[] scores = classify(face.ink, batch);
+        for (int k = 0; k < scores.length; k++) accumulated[k] += scores[k];
+        samples++;
+      }
     }
     if (samples == 0) return;
     float peak = 0;
@@ -155,16 +194,73 @@ final class RotatedPieces implements AutoCloseable {
     }
   }
 
-  private float[] classify(float[] ink) throws OrtException {
+  // All scales and rotations have the same input and output shapes. Reuse a direct output
+  // after the first run instead of copying the complete OCR dictionary for each rotation batch.
+  private final class Batch implements AutoCloseable {
+    final float[] tensor = new float[BATCH * 3 * SIDE * SIDE], turn = new float[FACE * FACE];
+    final FloatBuffer pixels = direct(tensor.length);
+    private OnnxTensor output;
+    private FloatBuffer values;
+    private int classes;
+    private final String outputName = session.getOutputNames().iterator().next();
+
+    void accumulate(float[] scores) throws OrtException {
+      pixels.clear();
+      pixels.put(tensor);
+      pixels.flip();
+      try (OnnxTensor t = OnnxTensor.createTensor(env, pixels, new long[] {BATCH, 3, SIDE, SIDE})) {
+        Map<String, OnnxTensor> feeds = Collections.singletonMap(input, t);
+        if (output == null) {
+          long[] shape;
+          int length;
+          try (OrtSession.Result result = session.run(feeds)) {
+            OnnxTensor first = (OnnxTensor) result.get(0);
+            shape = first.getInfo().getShape();
+            classes = (int) shape[2];
+            FloatBuffer data = first.getFloatBuffer();
+            length = data.remaining();
+            update(scores, data);
+          }
+          values = direct(length);
+          output = OnnxTensor.createTensor(env, values, shape);
+        } else {
+          try (OrtSession.Result result =
+              session.run(feeds, Collections.singletonMap(outputName, output))) {
+            update(scores, values);
+          }
+        }
+      }
+    }
+
+    private void update(float[] scores, FloatBuffer data) {
+      for (int base = 0; base < data.limit(); base += classes)
+        for (int k = 0; k < indices.length; k++)
+          for (int idx : indices[k]) scores[k] = Math.max(scores[k], data.get(base + idx));
+    }
+
+    public void close() {
+      if (output != null) output.close();
+    }
+  }
+
+  private static FloatBuffer direct(int length) {
+    return ByteBuffer.allocateDirect(length * Float.BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer();
+  }
+
+  private float[] classify(float[] ink, Batch batch) throws OrtException {
     float[] scores = new float[TYPES.length()];
-    float[] tensor = new float[BATCH * 3 * SIDE * SIDE], turn = new float[FACE * FACE];
+    float[] tensor = batch.tensor, turn = batch.turn;
     for (int row = 0; row < 72; row += BATCH) {
+      checkpoint.run();
       for (int j = 0; j < BATCH; j += 2) {
         double angle = Math.toRadians((row + j) * 5), cs = Math.cos(angle), sn = Math.sin(angle);
         float middle = (FACE - 1) * .5f;
         int left = FACE, top = FACE, right = -1, bottom = -1;
-        for (int y = 0; y < FACE; y++)
-          for (int x = 0; x < FACE; x++) {
+        // Face masks ink beyond radius .31 * FACE. A bilinear tap reaches less than two
+        // pixels farther, so the outer margin stays zero for every rotation and scale.
+        int margin = (int) (middle - .31f * FACE - 2);
+        for (int y = margin; y < FACE - margin; y++)
+          for (int x = margin; x < FACE - margin; x++) {
             float v =
                 sample(
                     ink,
@@ -194,17 +290,7 @@ final class RotatedPieces implements AutoCloseable {
             System.arraycopy(tensor, offset, tensor, offset + c * SIDE * SIDE, SIDE * SIDE);
         }
       }
-      try (OnnxTensor t =
-              OnnxTensor.createTensor(
-                  env, FloatBuffer.wrap(tensor), new long[] {BATCH, 3, SIDE, SIDE});
-          OrtSession.Result result = session.run(Collections.singletonMap(input, t))) {
-        OnnxTensor out = (OnnxTensor) result.get(0);
-        long[] shape = out.getInfo().getShape();
-        FloatBuffer data = out.getFloatBuffer();
-        for (int base = 0; base < data.limit(); base += (int) shape[2])
-          for (int k = 0; k < indices.length; k++)
-            for (int idx : indices[k]) scores[k] = Math.max(scores[k], data.get(base + idx));
-      }
+      batch.accumulate(scores);
     }
     return scores;
   }

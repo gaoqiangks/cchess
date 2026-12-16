@@ -13,13 +13,16 @@ final class DiagramGlyphs implements AutoCloseable {
   private static final int ANGLES = 32,
       RADII = 16,
       CENTERS = 7,
+      CENTER = (CENTERS * CENTERS / 2) * RADII,
       CIRCLES = CENTERS * CENTERS * RADII;
   private static final short[] INNER = new short[CIRCLES * ANGLES],
       RIM = new short[INNER.length],
       OUTER = new short[INNER.length];
   private static final float[] PENALTY = new float[CIRCLES];
+  private static final int[] PROBES;
 
   static {
+    BitSet probes = new BitSet(AREA);
     for (int c = 0; c < CIRCLES; c++) {
       float x = centerX(c), y = centerY(c), r = radius(c);
       PENALTY[c] = 1f - .014f * (float) Math.hypot(x - 19.5f, y - 19.5f);
@@ -31,6 +34,18 @@ final class DiagramGlyphs implements AutoCloseable {
         OUTER[i] = point(x, y, r + 2.1, dx, dy);
       }
     }
+    for (int k = 3; k < RADII; k += 3) {
+      int start = (CENTER + k) * ANGLES;
+      for (int i = start; i < start + ANGLES; i++) {
+        probes.set(INNER[i]);
+        probes.set(RIM[i]);
+        probes.set(OUTER[i]);
+      }
+    }
+    PROBES = new int[probes.cardinality()];
+    int count = 0;
+    for (int i = probes.nextSetBit(0); i >= 0; i = probes.nextSetBit(i + 1))
+      PROBES[count++] = i;
   }
 
   private static float centerX(int c) {
@@ -180,21 +195,31 @@ final class DiagramGlyphs implements AutoCloseable {
     return new Face(square, side, features);
   }
 
-  Detector.Recognition read(float[] tiles, Detector.Recognition previous) throws Exception {
-    int[] green = new int[90 * AREA];
-    int centered = 0, center = (CENTERS * CENTERS / 2) * RADII;
+  // Most pages fail the centered-ring check. Convert only the pixels it can touch.
+  private static boolean hasDiscs(float[] tiles) {
+    int[] sample = new int[AREA];
+    int centered = 0;
     for (int i = 0; i < 90; i++) {
-      for (int j = 0; j < AREA; j++)
-        green[i * AREA + j] = Math.round(tiles[(i * 3 + 1) * AREA + j] * 255);
-      float best = 0;
-      for (int k = 3; k < RADII; k += 3) best = Math.max(best, ring(green, i, center + k));
-      if (best > 105) centered++;
+      int base = (i * 3 + 1) * AREA;
+      for (int j : PROBES) sample[j] = Math.round(tiles[base + j] * 255);
+      for (int k = 3; k < RADII; k += 3)
+        if (ring(sample, 0, CENTER + k) > 105) {
+          if (++centered == 3) return true;
+          break;
+        }
     }
-    if (centered < 3) return null;
+    return false;
+  }
+
+  Detector.Recognition read(float[] tiles, Detector.Recognition previous) throws Exception {
+    if (!hasDiscs(tiles)) return null;
+    int[] green = new int[90 * AREA];
     float[][] strength = new float[90][CIRCLES];
     int[] radii = new int[90];
     int n = 0;
     for (int i = 0; i < 90; i++) {
+      for (int j = 0; j < AREA; j++)
+        green[i * AREA + j] = Math.round(tiles[(i * 3 + 1) * AREA + j] * 255);
       int best = 0;
       for (int c = 0; c < CIRCLES; c++) {
         strength[i][c] = ring(green, i, c);

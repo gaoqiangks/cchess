@@ -9,8 +9,11 @@ import android.graphics.Bitmap;
 import android.graphics.ColorSpace;
 import android.graphics.Matrix;
 import android.os.Build;
+import android.os.SystemClock;
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -18,6 +21,10 @@ import java.util.BitSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.IntConsumer;
 
 /** Four-corner and intersection inference from RakuXQ's cchess-baseline-2025-03-19 model pair. */
 final class RakuXqPhotoReader implements AutoCloseable {
@@ -30,6 +37,7 @@ final class RakuXqPhotoReader implements AutoCloseable {
   private static final int[] MAX_COUNTS = {0, 0, 1, 2, 2, 2, 2, 2, 5, 1, 2, 2, 2, 2, 2, 5};
   private static final double[] MEAN = {123.675, 116.28, 103.53};
   private static final double[] STD = {58.395, 57.12, 57.375};
+  private static final float[][] POSE_RGB = normalization(true), LAYOUT_RGB = normalization(false);
   private static final float[] DESTINATION = {50, 50, 400, 50, 50, 450, 400, 450};
   private static final int[] PERIMETER = {0, 1, 3, 2};
   private static final int[] RED_ELEPHANTS = {47, 51, 63, 67, 71, 83, 87};
@@ -38,6 +46,7 @@ final class RakuXqPhotoReader implements AutoCloseable {
   private final Context context;
   private final OrtEnvironment environment;
   private final int threads;
+  private final ExecutorService pixels;
   private OrtSession pose;
   private OrtSession layout;
 
@@ -45,12 +54,33 @@ final class RakuXqPhotoReader implements AutoCloseable {
     this.context = context.getApplicationContext();
     this.environment = environment;
     this.threads = Math.max(1, threads);
+    pixels = this.threads > 1 ? Executors.newFixedThreadPool(this.threads - 1) : null;
+  }
+
+  // Partition only the pure pixel passes. The calling thread takes a stripe
+  // and waits for the others before starting the multithreaded ONNX session.
+  private void rows(int height, IntConsumer render) {
+    if (pixels == null) {
+      for (int y = 0; y < height; y++) render.accept(y);
+      return;
+    }
+    CompletableFuture<?>[] tasks = new CompletableFuture<?>[threads - 1];
+    for (int i = 0; i < tasks.length; i++) {
+      int start = height * i / threads, end = height * (i + 1) / threads;
+      tasks[i] = CompletableFuture.runAsync(() -> {
+        for (int y = start; y < end; y++) render.accept(y);
+      }, pixels);
+    }
+    for (int y = height * tasks.length / threads; y < height; y++) render.accept(y);
+    CompletableFuture.allOf(tasks).join();
   }
 
   static final class Result {
     final char[][] board;
     final BitSet review;
     final boolean imageFlipped;
+    // The pose model can rotate the crop before classifying its pieces.
+    Boolean sourceFlipped;
     final boolean accepted;
     final boolean partial;
     final float boardConfidence;
@@ -115,40 +145,74 @@ final class RakuXqPhotoReader implements AutoCloseable {
   }
 
   synchronized Result read(Bitmap bitmap) throws IOException, OrtException {
-    return read(bitmap, 0, false, .10);
+    return read(bitmap, 0, false, .10, 0, null, Long.MAX_VALUE);
+  }
+
+  // A check against a playable layout cannot use a weak pose. Avoid running
+  // the full layout model (and its rotations) when that threshold is missed.
+  synchronized Result crossCheck(Bitmap bitmap, boolean photograph) throws IOException, OrtException {
+    return crossCheck(bitmap, photograph, Long.MAX_VALUE);
+  }
+
+  synchronized Result crossCheck(Bitmap bitmap, boolean photograph, long deadlineMs)
+      throws IOException, OrtException {
+    return read(bitmap, 0, photograph, .10, .45f, null, deadlineMs);
   }
 
   synchronized Result readPhotograph(Bitmap bitmap, int quarterTurns) throws IOException, OrtException {
-    return read(bitmap, quarterTurns, true, .10);
+    return readPhotograph(bitmap, quarterTurns, null, Long.MAX_VALUE);
+  }
+
+  synchronized Result readPhotograph(Bitmap bitmap, int quarterTurns, char[][] expectedDraft)
+      throws IOException, OrtException {
+    return readPhotograph(bitmap, quarterTurns, expectedDraft, Long.MAX_VALUE);
+  }
+
+  synchronized Result readPhotograph(Bitmap bitmap, int quarterTurns, char[][] expectedDraft,
+      long deadlineMs) throws IOException, OrtException {
+    return read(bitmap, quarterTurns, true, .10, 0, expectedDraft, deadlineMs);
   }
 
   // A broadcast may also show a small board on the table between the players.
   // Only the large display board fills most of a side panel.
   synchronized Result readPanel(Bitmap bitmap, int quarterTurns) throws IOException, OrtException {
-    return read(bitmap, quarterTurns, true, .45);
+    return read(bitmap, quarterTurns, true, .45, 0, null, Long.MAX_VALUE);
   }
 
-  private Result read(Bitmap bitmap, int quarterTurns, boolean photograph, double minArea)
+  // Absolute elapsed-realtime deadline. An in-flight ONNX call is allowed to finish.
+  private static boolean expired(long deadlineMs) {
+    return deadlineMs != Long.MAX_VALUE && SystemClock.elapsedRealtime() >= deadlineMs;
+  }
+
+  private Result read(Bitmap bitmap, int quarterTurns, boolean photograph, double minArea,
+      float minConfidence, char[][] expectedDraft, long deadlineMs)
       throws IOException, OrtException {
+    if (expired(deadlineMs)) return null;
     if (pose == null) pose = open("rakuxq-pose.onnx");
     if (layout == null) layout = open("rakuxq-layout.onnx");
+    if (expired(deadlineMs)) return null;
     Photo image = modelPixels(bitmap).rotate(quarterTurns);
     int width = image.width, height = image.height;
 
-    Pose bestPose = locate(image, 1.25, minArea);
+    ModelInput input = new ModelInput();
+    Pose bestPose = locate(image, 1.25, minArea, input);
     if (height < width * 1.5 || bestPose == null || extendsOutside(image, bestPose.corners)) {
-      Pose wider = locate(image, 1.5, minArea);
+      if (expired(deadlineMs)) return null;
+      Pose wider = locate(image, 1.5, minArea, input);
       if (wider != null && (bestPose == null || wider.confidence > bestPose.confidence)) {
         bestPose = wider;
       }
     }
-    if (bestPose == null) return null;
+    if (bestPose == null || bestPose.confidence < minConfidence || expired(deadlineMs)) return null;
 
     float confidence = Math.max(0, Math.min(1, bestPose.confidence));
-    Candidate initial = classify(image, bestPose.corners);
-    if (initial == null) return null;
+    Candidate initial = classify(image, bestPose.corners, input);
+    if (initial == null || expired(deadlineMs)) return null;
     Candidate selected = initial;
     boolean recovery = initial.penalty > 0 || confidence < .40f && initial.minimumOccupied < .75f;
+    // Independent readers may agree on a genuinely illegal layout. Keep the original
+    // validation failure instead of trying other axes merely to make the pieces legal.
+    if (recovery && matchesDraft(initial, confidence, expectedDraft)) recovery = false;
     int zeroWarnings = initial.penalty == 0 ? 1 : 0;
     if (recovery) {
       List<Candidate> tested = new ArrayList<>();
@@ -157,25 +221,42 @@ final class RakuXqPhotoReader implements AutoCloseable {
       for (int i = 0; i < rotations.size(); i++) {
         float[] corners = rotations.get(i);
         if (tested.stream().noneMatch(candidate -> sameCorners(candidate.corners, corners))) {
-          Candidate candidate = classify(image, corners);
+          if (expired(deadlineMs)) return null;
+          Candidate candidate = classify(image, corners, input);
           if (candidate != null) {
             tested.add(candidate);
             if (candidate.penalty == 0) zeroWarnings++;
             if (candidate.betterThan(selected)) selected = candidate;
+            if (matchesDraft(selected, confidence, expectedDraft)) break;
           }
         }
         if (i == 1 && zeroWarnings > 0) break;
       }
     }
+    if (expired(deadlineMs)) return null;
     boolean trustedRecovery = recovery && zeroWarnings == 1 && selected.penalty == 0
         && confidence >= .30f && selected.minimumOccupied >= .45f && selected.meanOccupied >= .85;
     Result result = resolve(selected, confidence, trustedRecovery);
+    if (quarterTurns != 1) {
+      float[] c = selected.corners;
+      float dx = c[4] + c[6] - c[0] - c[2], dy = c[5] + c[7] - c[1] - c[3];
+      // Normalize sideways boards by a counterclockwise quarter turn.
+      boolean reversed = Math.abs(dy) > Math.abs(dx) ? dy < 0 : dx > 0;
+      result.sourceFlipped = result.imageFlipped ^ reversed ^ (quarterTurns == 2);
+    }
     if (photograph && selected.lightCounters && !result.partial && confidence >= .45f
         && selected.penalty == 0) compareCounterFaces(image, selected, result);
-    return result;
+    return expired(deadlineMs) ? null : result;
   }
 
-  private static void compareCounterFaces(Photo photo, Candidate candidate, Result result) {
+  private static boolean matchesDraft(Candidate candidate, float confidence, char[][] expected) {
+    if (expected == null || confidence < .45f || candidate.penalty == 0) return false;
+    Result observed = resolve(candidate, confidence, false);
+    return !observed.partial && observed.unobserved.isEmpty() && observed.review.isEmpty()
+        && Detector.sameMaterialGrid(expected, observed.board);
+  }
+
+  private void compareCounterFaces(Photo photo, Candidate candidate, Result result) {
     Matrix back = new Matrix();
     float[] target = {80, 80, 720, 80, 80, 800, 720, 800};
     if (!back.setPolyToPoly(target, 0, candidate.corners, 0, 4)) return;
@@ -191,6 +272,8 @@ final class RakuXqPhotoReader implements AutoCloseable {
   }
 
   private static boolean lightCounters(int[] warped, char[] symbols) {
+    // Avoid a second 800 x 880 warp when glyph consensus cannot add a pawn.
+    if (PhotoGlyphConsensus.referencePawns(symbols) == 0) return false;
     int palePawns = 0, paleOthers = 0;
     for (int i = 0; i < CELLS; i++) {
       if (!Character.isUpperCase(symbols[i])) continue;
@@ -238,18 +321,19 @@ final class RakuXqPhotoReader implements AutoCloseable {
     return new Photo(width, height, pixels);
   }
 
-  private Pose locate(Photo image, double padding, double minArea) throws IOException, OrtException {
+  private Pose locate(Photo image, double padding, double minArea, ModelInput buffer)
+      throws IOException, OrtException {
     double scale = Math.max(image.width, image.height) * padding / POSE_SIZE;
     double originX = image.width / 2.0 - 128 * scale;
     double originY = image.height / 2.0 - 128 * scale;
     int[] scaled = new int[POSE_SIZE * POSE_SIZE];
-    for (int row = 0; row < POSE_SIZE; row++) {
+    rows(POSE_SIZE, row -> {
       double y = originY + row * scale;
       for (int col = 0; col < POSE_SIZE; col++) {
         scaled[row * POSE_SIZE + col] = sample(image, originX + col * scale, y, 5);
       }
-    }
-    try (OnnxTensor input = input(scaled, POSE_SIZE, POSE_SIZE, true);
+    });
+    try (OnnxTensor input = buffer.tensor(scaled, POSE_SIZE, POSE_SIZE, POSE_RGB);
         OrtSession.Result output = pose.run(Collections.singletonMap("input", input))) {
       FloatBuffer xs = tensor(output, 0, 4, SIMCC_SIZE);
       FloatBuffer ys = tensor(output, 1, 4, SIMCC_SIZE);
@@ -301,24 +385,25 @@ final class RakuXqPhotoReader implements AutoCloseable {
     return false;
   }
 
-  private Candidate classify(Photo photo, float[] corners) throws IOException, OrtException {
+  private Candidate classify(Photo photo, float[] corners, ModelInput buffer)
+      throws IOException, OrtException {
     Matrix back = new Matrix();
     if (!back.setPolyToPoly(DESTINATION, 0, corners, 0, 4)) return null;
     int[] warped = warp(photo, back, WARP_WIDTH, WARP_HEIGHT);
 
     Photo rectified = new Photo(WARP_WIDTH, WARP_HEIGHT, warped);
     int[] resized = new int[LAYOUT_WIDTH * LAYOUT_HEIGHT];
-    for (int y = 0; y < LAYOUT_HEIGHT; y++) {
+    rows(LAYOUT_HEIGHT, y -> {
       double sourceY = 25 + (y + .5) * 450 / LAYOUT_HEIGHT - .5;
       for (int x = 0; x < LAYOUT_WIDTH; x++) {
         double sourceX = 25 + (x + .5) * 400 / LAYOUT_WIDTH - .5;
         resized[y * LAYOUT_WIDTH + x] = sample(rectified, sourceX, sourceY, 11);
       }
-    }
+    });
     float[] confidence = new float[CELLS];
     float[] margins = new float[CELLS];
     char[] raw = new char[CELLS];
-    try (OnnxTensor input = input(resized, LAYOUT_WIDTH, LAYOUT_HEIGHT, false);
+    try (OnnxTensor input = buffer.tensor(resized, LAYOUT_WIDTH, LAYOUT_HEIGHT, LAYOUT_RGB);
         OrtSession.Result output = layout.run(Collections.singletonMap("input", input))) {
       decode(tensor(output, 0, CELLS, LABELS.length()), raw, confidence, margins);
     }
@@ -357,11 +442,11 @@ final class RakuXqPhotoReader implements AutoCloseable {
         minimum, occupied == 0 ? 1 : sum / occupied, unknown, lightCounters(warped, symbols));
   }
 
-  private static int[] warp(Photo photo, Matrix back, int width, int height) {
+  private int[] warp(Photo photo, Matrix back, int width, int height) {
     float[] inverse = new float[9];
     back.getValues(inverse);
     int[] warped = new int[width * height];
-    for (int y = 0; y < height; y++) {
+    rows(height, y -> {
       double xBase = (double) inverse[1] * y + inverse[2];
       double yBase = (double) inverse[4] * y + inverse[5];
       double zBase = (double) inverse[7] * y + inverse[8];
@@ -372,7 +457,7 @@ final class RakuXqPhotoReader implements AutoCloseable {
         double sourceY = (inverse[3] * (double) x + yBase) / z;
         warped[y * width + x] = sample(photo, sourceX, sourceY, 5);
       }
-    }
+    });
     return warped;
   }
 
@@ -382,8 +467,19 @@ final class RakuXqPhotoReader implements AutoCloseable {
     int ux = (int) Math.rint(x * unit), uy = (int) Math.rint(y * unit);
     int left = ux >> bits, top = uy >> bits;
     int fx = ux & (unit - 1), fy = uy & (unit - 1);
-    int a = photo.pixel(left, top), b = photo.pixel(left + 1, top);
-    int c = photo.pixel(left, top + 1), d = photo.pixel(left + 1, top + 1);
+    int a, b, c, d;
+    if (left >= 0 && left < photo.width - 1 && top >= 0 && top < photo.height - 1) {
+      int offset = photo.start + left * photo.xStep + top * photo.yStep;
+      a = photo.pixels[offset];
+      b = photo.pixels[offset + photo.xStep];
+      c = photo.pixels[offset + photo.yStep];
+      d = photo.pixels[offset + photo.xStep + photo.yStep];
+    } else {
+      a = photo.pixel(left, top);
+      b = photo.pixel(left + 1, top);
+      c = photo.pixel(left, top + 1);
+      d = photo.pixel(left + 1, top + 1);
+    }
     int wa = (unit - fx) * (unit - fy), wb = fx * (unit - fy);
     int wc = (unit - fx) * fy, wd = fx * fy;
     int rounding = 1 << (2 * bits - 1);
@@ -396,18 +492,35 @@ final class RakuXqPhotoReader implements AutoCloseable {
     return packed;
   }
 
-  private OnnxTensor input(int[] pixels, int width, int height, boolean isPose) throws OrtException {
-    float[] planes = new float[pixels.length * 3];
+  private static float[][] normalization(boolean isPose) {
+    // The pose model normalizes in double precision, the layout model in float.
+    float[][] table = new float[3][256];
     for (int channel = 0; channel < 3; channel++) {
-      int shift = (2 - channel) * 8, offset = channel * pixels.length;
-      for (int i = 0; i < pixels.length; i++) {
-        int value = (pixels[i] >> shift) & 255;
-        planes[offset + i] = isPose ? (float) ((value - MEAN[channel]) / STD[channel])
+      for (int value = 0; value < 256; value++) {
+        table[channel][value] = isPose ? (float) ((value - MEAN[channel]) / STD[channel])
             : (value - (float) MEAN[channel]) / (float) STD[channel];
       }
     }
-    return OnnxTensor.createTensor(environment, FloatBuffer.wrap(planes),
-        new long[] {1, 3, height, width});
+    return table;
+  }
+
+  // Each read closes its current tensor before reusing the same storage for another view.
+  private final class ModelInput {
+    private final float[] plane = new float[Math.max(POSE_SIZE * POSE_SIZE, LAYOUT_WIDTH * LAYOUT_HEIGHT)];
+    private final FloatBuffer planes = ByteBuffer.allocateDirect(3 * plane.length * Float.BYTES)
+        .order(ByteOrder.nativeOrder()).asFloatBuffer();
+
+    OnnxTensor tensor(int[] pixels, int width, int height, float[][] table) throws OrtException {
+      planes.clear();
+      for (int channel = 0; channel < 3; channel++) {
+        int shift = (2 - channel) * 8;
+        float[] values = table[channel];
+        for (int i = 0; i < pixels.length; i++) plane[i] = values[pixels[i] >> shift & 255];
+        planes.put(plane, 0, pixels.length);
+      }
+      planes.flip();
+      return OnnxTensor.createTensor(environment, planes, new long[] {1, 3, height, width});
+    }
   }
 
   private static FloatBuffer tensor(OrtSession.Result values, int index, int rows, int columns)
@@ -645,6 +758,7 @@ final class RakuXqPhotoReader implements AutoCloseable {
 
   @Override
   public synchronized void close() throws OrtException {
+    if (pixels != null) pixels.shutdown();
     try {
       if (pose != null) pose.close();
     } finally {

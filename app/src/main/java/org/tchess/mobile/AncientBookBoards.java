@@ -11,6 +11,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.FloatBuffer;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
 
@@ -51,14 +52,15 @@ final class AncientBookBoards implements AutoCloseable {
   }
 
   static boolean warmPaper(Bitmap src) {
-    int matches = 0;
+    int missesLeft = 24 * 24 - (int) Math.ceil(24 * 24 * .88f);
     for (int y = 0; y < 24; y++)
       for (int x = 0; x < 24; x++) {
         int p = src.getPixel((2 * x + 1) * src.getWidth() / 48, (2 * y + 1) * src.getHeight() / 48);
         int g = p >> 8 & 255, rg = (p >> 16 & 255) - g, gb = g - (p & 255);
-        if (rg > 2 && rg < 50 && gb > 3 && gb < 67 && rg < gb + 12) matches++;
+        if (rg > 2 && rg < 50 && gb > 3 && gb < 67 && rg < gb + 12) continue;
+        if (--missesLeft < 0) return false;
       }
-    return matches >= 24 * 24 * .88f;
+    return true;
   }
 
   private static int quantile(int[] hist, int rank) {
@@ -69,6 +71,9 @@ final class AncientBookBoards implements AutoCloseable {
   private static float[] tiles(Bitmap src, PrintedGrid grid) {
     float span = 1.44f * Math.min(grid.dx, grid.dy);
     float[] data = new float[90 * AREA];
+    int[] rgb = new int[0], hist = new int[256];
+    int[] col = new int[SIDE], next = new int[SIDE];
+    float[] fraction = new float[SIDE];
     for (int i = 0; i < 90; i++) {
       float x0 = grid.x[i] - .5f * span, y0 = grid.y[i] - .5f * span;
       int left = Math.max(0, (int) Math.floor(x0)), top = Math.max(0, (int) Math.floor(y0));
@@ -76,24 +81,30 @@ final class AncientBookBoards implements AutoCloseable {
       int bottom = Math.min(src.getHeight(), (int) Math.ceil(y0 + span) + 1);
       int w = right - left, h = bottom - top;
       if (w <= 0 || h <= 0) continue;
-      int[] rgb = new int[w * h], hist = new int[256];
+      if (rgb.length < w * h) rgb = new int[w * h];
+      Arrays.fill(hist, 0);
       src.getPixels(rgb, 0, w, left, top, w, h);
       int off = AREA * i;
-      for (int y = 0; y < SIDE; y++)
+      for (int x = 0; x < SIDE; x++) {
+        float sx = Math.max(0, Math.min(w - 1, x0 - left + span * x / (SIDE - 1)));
+        col[x] = (int) sx;
+        next[x] = Math.min(w - 1, col[x] + 1);
+        fraction[x] = sx - col[x];
+      }
+      for (int y = 0; y < SIDE; y++) {
+        float sy = Math.max(0, Math.min(h - 1, y0 - top + span * y / (SIDE - 1)));
+        int iy = (int) sy, yy = Math.min(h - 1, iy + 1);
+        float fy = sy - iy;
         for (int x = 0; x < SIDE; x++) {
-          float sx = Math.max(0, Math.min(w - 1, x0 - left + span * x / (SIDE - 1)));
-          float sy = Math.max(0, Math.min(h - 1, y0 - top + span * y / (SIDE - 1)));
-          int ix = (int) sx,
-              iy = (int) sy,
-              xx = Math.min(w - 1, ix + 1),
-              yy = Math.min(h - 1, iy + 1);
-          float fx = sx - ix, fy = sy - iy;
+          int ix = col[x], xx = next[x];
+          float fx = fraction[x];
           float a = (1 - fx) * (rgb[iy * w + ix] >> 8 & 255) + fx * (rgb[iy * w + xx] >> 8 & 255);
           float b = (1 - fx) * (rgb[yy * w + ix] >> 8 & 255) + fx * (rgb[yy * w + xx] >> 8 & 255);
           int value = Math.round((1 - fy) * a + fy * b);
           data[off + y * SIDE + x] = value;
           hist[value]++;
         }
+      }
       int high = quantile(hist, (int) (.89 * AREA)), low = quantile(hist, (int) (.035 * AREA));
       float scale = 1f / Math.max(58, high - low);
       for (int j = 0; j < AREA; j++)

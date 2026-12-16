@@ -63,15 +63,28 @@ final class PhotoBoardRecovery implements AutoCloseable {
     float[] output = new float[3 * SIZE * SIZE];
     double sx = frame.w / (double) SIZE, sy = frame.h / (double) SIZE;
     double inv = 1 / (sx * sy * 255);
-    for (int y = 0; y < SIZE; y++)
+    // Horizontal coverage is identical on every scanline, even for fractional edge pixels.
+    double[][] widths = new double[SIZE][];
+    for (int x = 0; x < SIZE; x++) {
+      double l = x * sx, r = (x + 1) * sx;
+      int first = (int) l, end = Math.min(frame.w, (int) Math.ceil(r));
+      widths[x] = new double[end - first];
+      for (int px = first; px < end; px++)
+        widths[x][px - first] = Math.min(r, px + 1) - Math.max(l, px);
+    }
+    for (int y = 0; y < SIZE; y++) {
+      double t = y * sy, b = (y + 1) * sy;
+      int end = Math.min(frame.h, (int) Math.ceil(b));
       for (int x = 0; x < SIZE; x++) {
-        double l = x * sx, r = (x + 1) * sx, t = y * sy, b = (y + 1) * sy;
+        double[] weights = widths[x];
+        int first = (int) (x * sx);
         double red = 0, green = 0, blue = 0;
-        for (int py = (int) t; py < Math.min(frame.h, Math.ceil(b)); py++) {
+        for (int py = (int) t; py < end; py++) {
           double dy = Math.min(b, py + 1) - Math.max(t, py);
-          for (int px = (int) l; px < Math.min(frame.w, Math.ceil(r)); px++) {
-            double area = dy * (Math.min(r, px + 1) - Math.max(l, px));
-            int p = frame.rgb[py * frame.w + px];
+          int offset = py * frame.w + first;
+          for (int dx = 0; dx < weights.length; dx++) {
+            double area = dy * weights[dx];
+            int p = frame.rgb[offset + dx];
             red += area * ((p >> 16) & 255);
             green += area * ((p >> 8) & 255);
             blue += area * (p & 255);
@@ -82,6 +95,7 @@ final class PhotoBoardRecovery implements AutoCloseable {
         output[i + SIZE * SIZE] = (float) (green * inv);
         output[i + 2 * SIZE * SIZE] = (float) (blue * inv);
       }
+    }
     return output;
   }
 
@@ -195,16 +209,39 @@ final class PhotoBoardRecovery implements AutoCloseable {
         for (int j = 0; j < 4; j++) {
           double sx = gx + ((j & 1) == 0 ? -.021 : .021);
           double sy = gy + ((j & 2) == 0 ? -.021 : .021);
-          double x = u(h, sx, sy), y = v(h, sx, sy);
+          double z = h[6] * sx + h[7] * sy + h[8];
+          double x = (h[0] * sx + h[1] * sy + h[2]) / z;
+          double y = (h[3] * sx + h[4] * sy + h[5]) / z;
           int ix = (int) Math.floor(x), iy = (int) Math.floor(y);
           double fx = x - ix, fy = y - iy;
-          for (int m = 0; m < 4; m++) {
-            int dx = m & 1, dy = m >> 1, rgb = frame.pixel(ix + dx, iy + dy);
-            double weight = (dx == 0 ? 1 - fx : fx) * (dy == 0 ? 1 - fy : fy) * .25;
-            red += ((rgb >> 16) & 255) * weight;
-            green += ((rgb >> 8) & 255) * weight;
-            blue += (rgb & 255) * weight;
+          int a, b, c, d;
+          if (ix >= 0 && ix < frame.w - 1 && iy >= 0 && iy < frame.h - 1) {
+            int at = iy * frame.w + ix;
+            a = frame.rgb[at];
+            b = frame.rgb[at + 1];
+            c = frame.rgb[at + frame.w];
+            d = frame.rgb[at + frame.w + 1];
+          } else {
+            a = frame.pixel(ix, iy);
+            b = frame.pixel(ix + 1, iy);
+            c = frame.pixel(ix, iy + 1);
+            d = frame.pixel(ix + 1, iy + 1);
           }
+          // Round to float after each pixel, in the original top-left to bottom-right order.
+          double wa = (1 - fx) * (1 - fy) * .25, wb = fx * (1 - fy) * .25;
+          double wc = (1 - fx) * fy * .25, wd = fx * fy * .25;
+          red += (a >> 16 & 255) * wa;
+          green += (a >> 8 & 255) * wa;
+          blue += (a & 255) * wa;
+          red += (b >> 16 & 255) * wb;
+          green += (b >> 8 & 255) * wb;
+          blue += (b & 255) * wb;
+          red += (c >> 16 & 255) * wc;
+          green += (c >> 8 & 255) * wc;
+          blue += (c & 255) * wc;
+          red += (d >> 16 & 255) * wd;
+          green += (d >> 8 & 255) * wd;
+          blue += (d & 255) * wd;
         }
         rsum += red; gsum += green; bsum += blue;
         int i = off + (row * DIM + col) * 3;

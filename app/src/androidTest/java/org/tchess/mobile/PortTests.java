@@ -65,12 +65,19 @@ public class PortTests extends InstrumentationTestCase {
       assertEquals('N', found[57].piece);
       assertEquals('P', found[60].piece);
       assertNull(found[59]);
+      // A horse can support the opposite army's label, a pawn cannot. A skipped
+      // comparison against the pawn must not cache a zero for the other direction.
+      boolean[] reliable = trusted.clone();
+      reliable[57] = true;
+      found = boxes.clone();
+      BitSet[] mixed = BoardGlyphs.refine(image, grid, 0, 0, 1, 1, boxes, found, reliable, new BitSet());
+      assertEquals('n', found[7].piece);
+      assertEquals('N', found[57].piece);
+      assertNull(mixed[7]);
       // The two repeated shapes can corroborate a later read. The distinct third face cannot.
       Detector.Box[] rooks = boxes.clone();
       for (int i : new int[] {7, 57})
         rooks[i] = new Detector.Box('R', boxes[i].cx, boxes[i].cy, 42, 42, .95f);
-      boolean[] reliable = trusted.clone();
-      reliable[57] = true;
       BitSet[] peers = BoardGlyphs.refine(image, grid, 0, 0, 1, 1, boxes, rooks, reliable, new BitSet());
       assertTrue(peers[57].get(7));
       assertTrue(peers[7].get(57));

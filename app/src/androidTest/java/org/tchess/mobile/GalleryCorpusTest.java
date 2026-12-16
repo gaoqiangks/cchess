@@ -124,7 +124,7 @@ public class GalleryCorpusTest extends InstrumentationTestCase {
     }
   }
 
-  private static void record(JSONObject row, Detector.Recognition board, boolean second)
+  static void record(JSONObject row, Detector.Recognition board, boolean second)
       throws Exception {
     if (board.bookCorrection != null) {
       Detector.Recognition correction = board.bookCorrection;
