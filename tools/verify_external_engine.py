@@ -11,7 +11,7 @@ serial = parser.parse_args().serial
 if not serial.startswith("emulator-"):
     parser.error("select a disposable Android emulator")
 adb = ["adb", "-s", serial]
-app = "org.tchess.mobile"
+app = "org.cchess.mobile"
 marker = "cache/test-install-engine"
 ready = "cache/test-engine-install.apk"
 

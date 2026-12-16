@@ -4,6 +4,8 @@
 
 **[下载 cchess 安卓版](https://github.com/gaoqiangks/cchess/releases/latest)** · [全部版本与源码](https://github.com/gaoqiangks/cchess/releases)
 
+**从 0.2.51 或更早版本迁移。** 从 0.2.52 起，Android 包名由 `org.tchess.mobile` 改为 `org.cchess.mobile`。新旧版可同时安装，棋谱、设置和引擎权重不会自动迁移。请先在旧版保存需要保留的棋谱文件，再用新版打开，并重新导入引擎权重。确认数据齐全后再决定是否卸载旧版。
+
 安装后即可离线识图、摆子、同机双人对弈和管理棋谱。与电脑对弈或分析局面，需要先导入一次皮卡鱼官方棋力权重。[首次安装皮卡鱼棋力权重](#首次安装皮卡鱼棋力权重) · [来源与许可](#来源与许可)
 
 **疑难图片识别。** cchess 优化了图像识别算法。用 0.2.21 正式版在 Android 15 上复测时，视频截图里被评论按钮部分遮住的红兵、光影交错的斜拍棋盘，以及竖排文字下方的单幅黑白棋图，都能还原为可导入的局面。每张测试图各有一盘，三个局面的 270 个交点均与人工标注一致。
@@ -28,7 +30,7 @@
 1. 用手机打开皮卡鱼官方发布页，展开 **Assets**，下载 `Pikafish.2026-09-06.7z`。这个版本与应用里的引擎配套。权重适用皮卡鱼自己的许可，官方说明个人非商业使用免费，商业使用须另行授权。[官方发布页](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06) · [官方权重许可](https://www.pikafish.com/list.html?lang=zh-CN)
 2. 解压下载的文件，把其中的 **`pikafish.nnue`** 放在手机的「下载」目录。也可以在电脑解压后只把这个文件传到手机。APK 已带有引擎程序。
 3. 打开应用，点 **菜单 → 引擎管理 → 皮卡鱼旁的「配置」→ 导入引擎权重文件**，选择刚才解压的 `pikafish.nnue`。应用会在手机上试算一步来检查文件。导入成功后即可点「保存」关闭配置。
-4. 回到棋盘，点顶部 **分析**。出现深度和红黑双方的推荐招法，就说明安装成功。以后断网也能分析和对弈。从旧版覆盖升级时，手机里已有的配套权重可以继续使用。
+4. 回到棋盘，点顶部 **分析**。出现深度和红黑双方的推荐招法，就说明安装成功。以后断网也能分析和对弈。在相同包名下覆盖升级时，手机里已有的配套权重可以继续使用。
 
 ## 在手机上使用
 
@@ -77,7 +79,7 @@ Linux 或 macOS 可使用 `./gradlew`。调试包在 `app/build/outputs/apk/debu
 
 | 路径 | 内容 |
 | --- | --- |
-| `app/src/main/java/org/tchess/mobile/` | 原生安卓界面、棋局、引擎通信、编辑器、识图、文件和开局库 |
+| `app/src/main/java/org/cchess/mobile/` | 原生安卓界面、棋局、引擎通信、编辑器、识图、文件和开局库 |
 | `app/src/main/java/com/sojourners/chess/` | 原版移植的数据结构、棋规、中文记谱、棋谱编解码和本地库读取 |
 | `app/src/main/assets/` | 棋局识别 ONNX 模型、皮肤、字体与许可证 |
 | `app/src/main/jniLibs/` | arm64-v8a 和 x86_64 的皮卡鱼 Android PIE |
@@ -101,7 +103,7 @@ python tools/install_voice_model.py
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 # 此时打开调试版，导入皮卡鱼官方权重，供下面的引擎用例使用。
-adb shell am instrument -w -e class org.tchess.mobile.VoiceAudioTests,org.tchess.mobile.PortTests,org.tchess.mobile.MobileWorkflowTests,org.tchess.mobile.InsetDiagramTest,org.tchess.mobile.RotatedPiecesTest,org.tchess.mobile.PrintedDiagramsTest,org.tchess.mobile.DiagramGlyphsTest org.tchess.mobile.test/android.test.InstrumentationTestRunner
+adb shell am instrument -w -e class org.cchess.mobile.VoiceAudioTests,org.cchess.mobile.PortTests,org.cchess.mobile.MobileWorkflowTests,org.cchess.mobile.InsetDiagramTest,org.cchess.mobile.RotatedPiecesTest,org.cchess.mobile.PrintedDiagramsTest,org.cchess.mobile.DiagramGlyphsTest org.cchess.mobile.test/android.test.InstrumentationTestRunner
 ```
 
 0.2.18 改进了实拍棋盘定位和漏子复核。0.2.17 原来出错的 35 张实拍中，有 34 张整盘正确且可直接导入，余下 1 张的 12 个遮挡格留作待核。另留的 86 张棋局中，整盘正确且可导入的数量从 57 张升至 84 张。
@@ -130,7 +132,7 @@ adb shell am instrument -w -e class org.tchess.mobile.VoiceAudioTests,org.tchess
 
 - 棋谱有未手动保存的修改时，识图后点「完成」直接切换到编辑好的局面。验证顶部按钮按下、取消和持续选中三种状态，检查右侧长线路的手势滚动、左侧四个面板按钮的位置、指示线开关和首尾跳转。检查系统加载自适应桌面图标，Android 15 另检查单色主题图层。
 
-- 从 0.1.0 覆盖安装，验证已有对局与设置。点「识图」后在 Android 11 系统图库、Android 15 照片选择器分别选取图片，均进入局面编辑器。工具栏托管切换和摆局撤销也有设备测试。
+- 旧包名下曾从 0.1.0 覆盖安装，验证已有对局与设置。点「识图」后在 Android 11 系统图库、Android 15 照片选择器分别选取图片，均进入局面编辑器。工具栏托管切换和摆局撤销也有设备测试。
 - 在已知 32 子的完整开局截图上叠加绿色和蓝色箭头、点赞及评论按钮，验证全部 90 个交叉点。另有可选的 GalleryCorpusTest，可以在专用测试设备中批量运行编号图片。测试输出局面、提示核对的位置和图片编号。
 
 - 标准开局逐层合法局面数 44、1,920、79,666，将帅照面和被牵制的棋子。

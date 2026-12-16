@@ -1,7 +1,7 @@
 package com.sojourners.chess.manual;
 
 import com.sojourners.chess.model.ManualRecord;
-import org.tchess.mobile.Position;
+import org.cchess.mobile.Position;
 import java.util.*;
 import java.util.regex.*;
 

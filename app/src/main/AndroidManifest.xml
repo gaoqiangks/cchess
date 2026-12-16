@@ -7,7 +7,7 @@
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
         <intent><action android:name="androidx.activity.result.contract.action.PICK_IMAGES"/></intent>
         <intent><action android:name="android.intent.action.PICK"/><data android:mimeType="image/*"/></intent>
-        <package android:name="org.tchess.mobile.engines"/>
+        <package android:name="${applicationId}.engines"/>
         <intent><action android:name="intent.chess.provider.ENGINE"/></intent>
         <intent><action android:name="intent.chess.provider.ACTIVATION"/></intent>
     </queries>
